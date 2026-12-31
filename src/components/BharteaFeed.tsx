@@ -40,6 +40,19 @@ import {
   isMediaUrlCachedOffline,
 } from '../utils/mediaOfflineCache';
 import {
+  getCachedThumbnailUrl,
+  isThumbUrlCachedOffline,
+} from '../utils/thumbnailCache';
+import {
+  YouTubeControlBar,
+  loadPreferredVideoQuality,
+  loadPreferredVideoSpeed,
+  savePreferredVideoQuality,
+  savePreferredVideoSpeed,
+  type YouTubePlayerStateSnapshot,
+  type YouTubeQualityCode,
+} from './YouTubeControlBar';
+import {
   formatAnimationDuration,
   getAnimationSpecById,
   type AnimationPalette,
@@ -170,6 +183,28 @@ function loadYouTubeIframeApi(): Promise<YouTubeNamespace | null> {
 
 interface AnimStageHandle {
   seekTo: (fraction: number) => void;
+  togglePlay?: () => void;
+  seekBy?: (deltaSeconds: number) => void;
+  toggleMute?: () => void;
+  setQuality?: (quality: YouTubeQualityCode) => void;
+  setSpeed?: (speed: number) => void;
+  toggleLoop?: () => void;
+  toggleCaptions?: () => void;
+  toggleFullscreen?: () => void;
+}
+
+function createInitialYtState(): YouTubePlayerStateSnapshot {
+  return {
+    isPlaying: false,
+    isMuted: false,
+    currentTime: 0,
+    duration: 0,
+    quality: loadPreferredVideoQuality(),
+    speed: loadPreferredVideoSpeed(),
+    loop: false,
+    captionsOn: false,
+    isFullscreen: false,
+  };
 }
 
 const DEFAULT_ANIM_PALETTE: AnimationPalette = {
@@ -584,19 +619,55 @@ const YouTubeVideoStage: React.FC<{
   onProgress?: (fraction: number) => void;
   onLiveChange?: (isLive: boolean) => void;
   onPlaying?: () => void;
-}> = ({ youtubeId, title, thumbnailUrl, isLive = false, stageRef, onProgress, onLiveChange, onPlaying }) => {
+  onStateChange?: (snapshot: YouTubePlayerStateSnapshot) => void;
+}> = ({
+  youtubeId,
+  title,
+  thumbnailUrl,
+  isLive = false,
+  stageRef,
+  onProgress,
+  onLiveChange,
+  onPlaying,
+  onStateChange,
+}) => {
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const onProgressRef = useRef(onProgress);
   const onLiveChangeRef = useRef(onLiveChange);
   const onPlayingRef = useRef(onPlaying);
+  const onStateChangeRef = useRef(onStateChange);
   const durationRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
   const startedRef = useRef(false);
+  const isPlayingRef = useRef(false);
+  const isMutedRef = useRef(false);
+  const qualityRef = useRef<YouTubeQualityCode>(loadPreferredVideoQuality());
+  const speedRef = useRef<number>(loadPreferredVideoSpeed());
+  const loopRef = useRef(false);
+  const captionsRef = useRef(false);
+  const isFullscreenRef = useRef(false);
   const [hostMode, setHostMode] = useState<'primary' | 'yt-fallback' | 'blocked'>('primary');
   const [frameLoaded, setFrameLoaded] = useState(false);
 
   onProgressRef.current = onProgress;
   onLiveChangeRef.current = onLiveChange;
   onPlayingRef.current = onPlaying;
+  onStateChangeRef.current = onStateChange;
+
+  const emitState = useCallback(() => {
+    onStateChangeRef.current?.({
+      isPlaying: isPlayingRef.current,
+      isMuted: isMutedRef.current,
+      currentTime: currentTimeRef.current,
+      duration: durationRef.current,
+      quality: qualityRef.current,
+      speed: speedRef.current,
+      loop: loopRef.current,
+      captionsOn: captionsRef.current,
+      isFullscreen: isFullscreenRef.current,
+    });
+  }, []);
 
   const posterItem = useMemo<BharteaItem>(
     () => ({
@@ -615,7 +686,7 @@ const YouTubeVideoStage: React.FC<{
     [youtubeId, title, thumbnailUrl, isLive]
   );
 
-  // Instant frame-1 embed URL: live streams use youtube.com for reliability; regular videos start fast on nocookie
+  // Instant frame-1 embed URL starting at 360p (medium) by default to save student mobile data
   const embedHost =
     isLive || hostMode === 'yt-fallback'
       ? 'https://www.youtube.com'
@@ -629,9 +700,15 @@ const YouTubeVideoStage: React.FC<{
       rel: '0',
       modestbranding: '1',
       iv_load_policy: '3',
+      fs: '1',
+      controls: '1',
       enablejsapi: '1',
       origin,
     });
+    const prefQ = loadPreferredVideoQuality();
+    if (prefQ !== 'default') {
+      params.set('vq', prefQ);
+    }
     return `${embedHost}/embed/${youtubeId}?${params.toString()}`;
   }, [embedHost, youtubeId]);
 
@@ -645,6 +722,15 @@ const YouTubeVideoStage: React.FC<{
     }
   }, []);
 
+  const applyPreferredQualityAndSpeed = useCallback(() => {
+    const q = qualityRef.current;
+    if (q !== 'default') {
+      sendPlayerCommand('setPlaybackQualityRange', [q, q]);
+      sendPlayerCommand('setPlaybackQuality', [q]);
+    }
+    sendPlayerCommand('setPlaybackRate', [speedRef.current]);
+  }, [sendPlayerCommand]);
+
   const announceListening = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
@@ -652,18 +738,46 @@ const YouTubeVideoStage: React.FC<{
       win.postMessage(JSON.stringify({ event: 'listening', id: youtubeId, channel: 'widget' }), '*');
       sendPlayerCommand('unMute');
       sendPlayerCommand('setVolume', [100]);
+      applyPreferredQualityAndSpeed();
       sendPlayerCommand('playVideo');
     } catch {
       // ignore
     }
-  }, [youtubeId, sendPlayerCommand]);
+  }, [youtubeId, sendPlayerCommand, applyPreferredQualityAndSpeed]);
 
   useEffect(() => {
     setHostMode('primary');
     setFrameLoaded(false);
     durationRef.current = 0;
+    currentTimeRef.current = 0;
     startedRef.current = false;
-  }, [youtubeId, isLive]);
+    isPlayingRef.current = false;
+    isMutedRef.current = false;
+    captionsRef.current = false;
+    qualityRef.current = loadPreferredVideoQuality();
+    speedRef.current = loadPreferredVideoSpeed();
+    emitState();
+  }, [youtubeId, isLive, emitState]);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as Document & { webkitFullscreenElement?: Element | null })
+          .webkitFullscreenElement ||
+        null;
+      isFullscreenRef.current = Boolean(
+        fsEl && (fsEl === wrapperRef.current || wrapperRef.current?.contains(fsEl))
+      );
+      emitState();
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+    };
+  }, [emitState]);
 
   useEffect(() => {
     if (stageRef) {
@@ -672,8 +786,108 @@ const YouTubeVideoStage: React.FC<{
           const dur = durationRef.current;
           if (Number.isFinite(dur) && dur > 0) {
             const clamped = Math.min(1, Math.max(0, fraction));
-            sendPlayerCommand('seekTo', [clamped * dur, true]);
+            const nextSec = clamped * dur;
+            currentTimeRef.current = nextSec;
+            sendPlayerCommand('seekTo', [nextSec, true]);
             onProgressRef.current?.(clamped);
+            emitState();
+          }
+        },
+        togglePlay: () => {
+          if (isPlayingRef.current) {
+            sendPlayerCommand('pauseVideo');
+            isPlayingRef.current = false;
+          } else {
+            sendPlayerCommand('playVideo');
+            isPlayingRef.current = true;
+          }
+          emitState();
+        },
+        seekBy: (deltaSeconds: number) => {
+          const dur = durationRef.current;
+          const rawNext = Math.max(0, currentTimeRef.current + deltaSeconds);
+          const nextSec = dur > 0 ? Math.min(dur, rawNext) : rawNext;
+          currentTimeRef.current = nextSec;
+          sendPlayerCommand('seekTo', [nextSec, true]);
+          if (dur > 0) {
+            onProgressRef.current?.(Math.min(1, Math.max(0, nextSec / dur)));
+          }
+          emitState();
+        },
+        toggleMute: () => {
+          if (isMutedRef.current) {
+            sendPlayerCommand('unMute');
+            sendPlayerCommand('setVolume', [100]);
+            isMutedRef.current = false;
+          } else {
+            sendPlayerCommand('mute');
+            isMutedRef.current = true;
+          }
+          emitState();
+        },
+        setQuality: (quality: YouTubeQualityCode) => {
+          qualityRef.current = quality;
+          savePreferredVideoQuality(quality);
+          if (quality !== 'default') {
+            sendPlayerCommand('setPlaybackQualityRange', [quality, quality]);
+            sendPlayerCommand('setPlaybackQuality', [quality]);
+          } else {
+            sendPlayerCommand('setPlaybackQuality', ['default']);
+          }
+          if (!isLive) {
+            const resumeSec = Math.max(0, currentTimeRef.current);
+            sendPlayerCommand('loadVideoById', [
+              {
+                videoId: youtubeId,
+                startSeconds: resumeSec,
+                suggestedQuality: quality,
+              },
+            ]);
+          }
+          emitState();
+        },
+        setSpeed: (speed: number) => {
+          speedRef.current = speed;
+          savePreferredVideoSpeed(speed);
+          sendPlayerCommand('setPlaybackRate', [speed]);
+          emitState();
+        },
+        toggleLoop: () => {
+          loopRef.current = !loopRef.current;
+          emitState();
+        },
+        toggleCaptions: () => {
+          const next = !captionsRef.current;
+          captionsRef.current = next;
+          if (next) {
+            sendPlayerCommand('loadModule', ['captions']);
+            sendPlayerCommand('setOption', ['captions', 'track', {}]);
+          } else {
+            sendPlayerCommand('unloadModule', ['captions']);
+          }
+          emitState();
+        },
+        toggleFullscreen: () => {
+          const el = wrapperRef.current as
+            | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+            | null;
+          const doc = document as Document & {
+            webkitExitFullscreen?: () => Promise<void> | void;
+            webkitFullscreenElement?: Element | null;
+          };
+          const activeFs = doc.fullscreenElement || doc.webkitFullscreenElement;
+          if (activeFs) {
+            if (typeof doc.exitFullscreen === 'function') {
+              void doc.exitFullscreen().catch(() => {});
+            } else if (typeof doc.webkitExitFullscreen === 'function') {
+              void doc.webkitExitFullscreen();
+            }
+          } else if (el) {
+            if (typeof el.requestFullscreen === 'function') {
+              void el.requestFullscreen().catch(() => {});
+            } else if (typeof el.webkitRequestFullscreen === 'function') {
+              void el.webkitRequestFullscreen();
+            }
           }
         },
       };
@@ -681,9 +895,9 @@ const YouTubeVideoStage: React.FC<{
     return () => {
       if (stageRef) stageRef.current = null;
     };
-  }, [stageRef, sendPlayerCommand]);
+  }, [stageRef, youtubeId, isLive, sendPlayerCommand, emitState]);
 
-  // Listen for YouTube iframe postMessage telemetry (instant progress bar + autoplay fallback)
+  // Listen for YouTube iframe postMessage telemetry (progress, state, 360p quality, speed, loop)
   useEffect(() => {
     if (hostMode === 'blocked') return;
 
@@ -697,6 +911,8 @@ const YouTubeVideoStage: React.FC<{
           playerState?: number;
           currentTime?: number;
           duration?: number;
+          muted?: boolean;
+          playbackRate?: number;
         };
       } | null = null;
 
@@ -719,29 +935,71 @@ const YouTubeVideoStage: React.FC<{
         return;
       }
 
+      if (payload.event === 'onReady') {
+        applyPreferredQualityAndSpeed();
+        return;
+      }
+
       if (payload.event === 'infoDelivery' && typeof payload.info === 'object' && payload.info) {
-        const { playerState, currentTime, duration } = payload.info;
+        const { playerState, currentTime, duration, muted } = payload.info;
+        let dirty = false;
+
         if (typeof duration === 'number') {
           if (duration === 0 && playerState === 1) {
             onLiveChangeRef.current?.(true);
-          } else if (Number.isFinite(duration) && duration > 0) {
+          } else if (Number.isFinite(duration) && duration > 0 && duration !== durationRef.current) {
             durationRef.current = duration;
+            dirty = true;
           }
         }
-        if (typeof currentTime === 'number' && durationRef.current > 0) {
-          onProgressRef.current?.(Math.min(1, Math.max(0, currentTime / durationRef.current)));
+        if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
+          currentTimeRef.current = currentTime;
+          if (durationRef.current > 0) {
+            onProgressRef.current?.(Math.min(1, Math.max(0, currentTime / durationRef.current)));
+          }
+          dirty = true;
+        }
+        if (typeof muted === 'boolean' && muted !== isMutedRef.current) {
+          isMutedRef.current = muted;
+          dirty = true;
         }
         if (playerState === 1 || playerState === 3) {
-          if (playerState === 1 && !startedRef.current) {
-            startedRef.current = true;
-            sendPlayerCommand('unMute');
-            sendPlayerCommand('setVolume', [100]);
-            onPlayingRef.current?.();
+          if (playerState === 1) {
+            if (!isPlayingRef.current) {
+              isPlayingRef.current = true;
+              dirty = true;
+            }
+            if (!startedRef.current) {
+              startedRef.current = true;
+              sendPlayerCommand('unMute');
+              sendPlayerCommand('setVolume', [100]);
+              applyPreferredQualityAndSpeed();
+              onPlayingRef.current?.();
+            } else {
+              // Reinforce preferred quality (default 360p) & speed on resume/quality change
+              applyPreferredQualityAndSpeed();
+            }
           }
           setFrameLoaded(true);
+        } else if (playerState === 2) {
+          if (isPlayingRef.current) {
+            isPlayingRef.current = false;
+            dirty = true;
+          }
         } else if (playerState === 0) {
-          onProgressRef.current?.(1);
+          if (loopRef.current && !isLive) {
+            currentTimeRef.current = 0;
+            sendPlayerCommand('seekTo', [0, true]);
+            sendPlayerCommand('playVideo');
+            onProgressRef.current?.(0);
+          } else {
+            isPlayingRef.current = false;
+            onProgressRef.current?.(1);
+            dirty = true;
+          }
         }
+
+        if (dirty) emitState();
       }
     };
 
@@ -749,7 +1007,7 @@ const YouTubeVideoStage: React.FC<{
     return () => {
       window.removeEventListener('message', onMessage);
     };
-  }, [hostMode, isLive, sendPlayerCommand]);
+  }, [hostMode, isLive, sendPlayerCommand, applyPreferredQualityAndSpeed, emitState]);
 
   if (hostMode === 'blocked') {
     return (
@@ -779,7 +1037,7 @@ const YouTubeVideoStage: React.FC<{
   }
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black">
+    <div ref={wrapperRef} className="relative h-full w-full overflow-hidden bg-black">
       {!frameLoaded && (
         <div
           aria-hidden="true"
@@ -797,6 +1055,7 @@ const YouTubeVideoStage: React.FC<{
         ref={iframeRef}
         src={embedSrc}
         title={title}
+        loading="lazy"
         scrolling="no"
         referrerPolicy="strict-origin-when-cross-origin"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
@@ -946,7 +1205,7 @@ const AnimationVideoStage: React.FC<{
           ref={videoRef}
           src={mediaSrc}
           poster={resolveThumbSrc(item)}
-          preload="auto"
+          preload="metadata"
           autoPlay
           loop
           muted={muted}
@@ -1061,6 +1320,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
   const [isAnimInfoOpen, setIsAnimInfoOpen] = useState(false);
   const [isAnimChromeHidden, setIsAnimChromeHidden] = useState(false);
   const [isVideoSearchActive, setIsVideoSearchActive] = useState(false);
+  const [ytState, setYtState] = useState<YouTubePlayerStateSnapshot>(createInitialYtState);
   const [swipeDir, setSwipeDir] = useState<1 | -1>(1);
   const [dragX, setDragX] = useState(0);
   const [viewerBodyEl, setViewerBodyEl] = useState<HTMLDivElement | null>(null);
@@ -1256,8 +1516,14 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
     }
     if (item.category === 'post' || item.category === 'animation') {
       if (item.url && isMediaUrlCachedOffline(item.url)) return true;
-      if (item.kind === 'image' && item.thumbnailUrl && isMediaUrlCachedOffline(item.thumbnailUrl)) {
-        return true;
+      if (item.kind === 'image') {
+        if (item.url && isThumbUrlCachedOffline(item.url)) return true;
+        if (
+          item.thumbnailUrl &&
+          (isMediaUrlCachedOffline(item.thumbnailUrl) || isThumbUrlCachedOffline(item.thumbnailUrl))
+        ) {
+          return true;
+        }
       }
     }
     return false;
@@ -1400,11 +1666,19 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
     setBlobUrl(null);
     setLoadingBlob(false);
 
-    void getCachedMediaObjectUrl(safeUrl).then((cachedUrl) => {
+    void getCachedMediaObjectUrl(safeUrl).then(async (cachedUrl) => {
       if (!active) return;
       if (cachedUrl) {
         setBlobUrl(cachedUrl);
         return;
+      }
+      if (selected.kind === 'image') {
+        const thumbCached = await getCachedThumbnailUrl(safeUrl);
+        if (!active) return;
+        if (thumbCached) {
+          setBlobUrl(thumbCached);
+          return;
+        }
       }
       // Save once in background while online so future offline visits need zero internet
       if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -1777,18 +2051,19 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
   }, []);
 
   const canSwipeMultiple = visibleItems.length > 1;
+  // Narrow middle-only swipe strips so YouTube's top-right Settings gear, Share, CC, and Fullscreen icons are 100% clickable
   const renderIframeSwipeEdges = () =>
     canSwipeMultiple ? (
       <>
         <div
           aria-hidden="true"
           data-swipe-edge="left"
-          className="absolute left-0 top-0 bottom-14 z-10 w-12 touch-pan-y sm:w-16"
+          className="absolute left-0 top-14 bottom-16 z-10 w-3 touch-pan-y sm:w-4"
         />
         <div
           aria-hidden="true"
           data-swipe-edge="right"
-          className="absolute right-0 top-0 bottom-14 z-10 w-12 touch-pan-y sm:w-16"
+          className="absolute right-0 top-14 bottom-16 z-10 w-3 touch-pan-y sm:w-4"
         />
       </>
     ) : null;
@@ -2296,7 +2571,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                         <video
                           src={activeMediaSrc}
                           poster={resolveThumbSrc(selected)}
-                          preload="auto"
+                          preload="metadata"
                           controls
                           autoPlay
                           playsInline
@@ -2567,6 +2842,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                           thumbnailUrl={resolveThumbSrc(selected)}
                           stageRef={animStageRef}
                           onProgress={handleAnimProgress}
+                          onStateChange={setYtState}
                           onPlaying={() => setIsAnimChromeHidden(true)}
                         />
                         {renderIframeSwipeEdges()}
@@ -2575,8 +2851,8 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                       <div className="relative aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] overflow-hidden bg-black">
                         <iframe
                           src={
-                            /youtube\.com\/embed\//i.test(safeSelectedUrl)
-                              ? `${safeSelectedUrl}${safeSelectedUrl.includes('?') ? '&' : '?'}autoplay=1&mute=0&rel=0&playsinline=1&origin=${encodeURIComponent(window.location.origin)}`
+                            /youtube(?:-nocookie)?\.com\/embed\//i.test(safeSelectedUrl)
+                              ? `${safeSelectedUrl}${safeSelectedUrl.includes('?') ? '&' : '?'}autoplay=1&mute=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
                               : safeSelectedUrl
                           }
                           title={selected.title}
@@ -2639,20 +2915,34 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* Interactive multi-color timeline below video — opacity-only so hiding never shifts video */}
+                  {/* Interactive multi-color timeline & always-usable YouTube controls/settings bar below video */}
                   {((selected.kind === 'youtube' && selected.youtubeId) ||
                     (selected.kind === 'video' && activeMediaSrc)) && (
-                    <div
-                      aria-hidden={isAnimChromeHidden}
-                      className={`w-full shrink-0 transition-opacity duration-200 ${
-                        isAnimChromeHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
-                      }`}
-                    >
+                    <div className="w-full shrink-0">
                       <InteractiveSpectrumTimeline
                         fillRef={timelineFillRef}
                         thumbRef={timelineThumbRef}
                         onSeek={handleAnimSeek}
                       />
+                      {selected.kind === 'youtube' && selected.youtubeId && (
+                        <YouTubeControlBar
+                          state={ytState}
+                          isLive={Boolean(selected.isLive)}
+                          youtubeUrl={
+                            selected.isLive
+                              ? `https://www.youtube.com/live/${selected.youtubeId}`
+                              : `https://www.youtube.com/watch?v=${selected.youtubeId}`
+                          }
+                          onTogglePlay={() => animStageRef.current?.togglePlay?.()}
+                          onSeekBy={(d) => animStageRef.current?.seekBy?.(d)}
+                          onToggleMute={() => animStageRef.current?.toggleMute?.()}
+                          onChangeQuality={(q) => animStageRef.current?.setQuality?.(q)}
+                          onChangeSpeed={(s) => animStageRef.current?.setSpeed?.(s)}
+                          onToggleLoop={() => animStageRef.current?.toggleLoop?.()}
+                          onToggleCaptions={() => animStageRef.current?.toggleCaptions?.()}
+                          onToggleFullscreen={() => animStageRef.current?.toggleFullscreen?.()}
+                        />
+                      )}
                     </div>
                   )}
 
@@ -2679,6 +2969,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
 }) => {
   const [isChromeHidden, setIsChromeHidden] = useState(false);
   const [detectedLive, setDetectedLive] = useState(false);
+  const [ytState, setYtState] = useState<YouTubePlayerStateSnapshot>(createInitialYtState);
   const stageRef = useRef<AnimStageHandle | null>(null);
   const timelineFillRef = useRef<HTMLDivElement | null>(null);
   const timelineThumbRef = useRef<HTMLDivElement | null>(null);
@@ -2756,7 +3047,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
       : `https://www.youtube.com/watch?v=${video.youtubeId}`
     : video.url || '';
   const embedIframeSrc = isEmbedUrl && video.url
-    ? `${video.url}${video.url.includes('?') ? '&' : '?'}autoplay=1&rel=0&playsinline=1&origin=${encodeURIComponent(window.location.origin)}`
+    ? `${video.url}${video.url.includes('?') ? '&' : '?'}autoplay=1&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
     : '';
 
   return createPortal(
@@ -2849,7 +3140,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
             ) : isDirectVideo && video.url ? (
               <video
                 src={video.url}
-                preload="auto"
+                preload="metadata"
                 controls
                 autoPlay
                 playsInline
@@ -2876,22 +3167,37 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 stageRef={stageRef}
                 onProgress={handleProgress}
                 onLiveChange={setDetectedLive}
+                onStateChange={setYtState}
                 onPlaying={() => setIsChromeHidden(true)}
               />
             ) : null}
           </div>
 
-          {!isDirectVideo && !isEmbedUrl && !isLiveActive && (
-            <div
-              aria-hidden={isChromeHidden}
-              className={`w-full shrink-0 transition-opacity duration-200 ${
-                isChromeHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
-              }`}
-            >
-              <InteractiveSpectrumTimeline
-                fillRef={timelineFillRef}
-                thumbRef={timelineThumbRef}
-                onSeek={handleSeek}
+          {!isDirectVideo && !isEmbedUrl && video.youtubeId && (
+            <div className="w-full shrink-0">
+              {!isLiveActive && (
+                <InteractiveSpectrumTimeline
+                  fillRef={timelineFillRef}
+                  thumbRef={timelineThumbRef}
+                  onSeek={handleSeek}
+                />
+              )}
+              <YouTubeControlBar
+                state={ytState}
+                isLive={isLiveActive}
+                youtubeUrl={
+                  isLiveActive
+                    ? `https://www.youtube.com/live/${video.youtubeId}`
+                    : `https://www.youtube.com/watch?v=${video.youtubeId}`
+                }
+                onTogglePlay={() => stageRef.current?.togglePlay?.()}
+                onSeekBy={(d) => stageRef.current?.seekBy?.(d)}
+                onToggleMute={() => stageRef.current?.toggleMute?.()}
+                onChangeQuality={(q) => stageRef.current?.setQuality?.(q)}
+                onChangeSpeed={(s) => stageRef.current?.setSpeed?.(s)}
+                onToggleLoop={() => stageRef.current?.toggleLoop?.()}
+                onToggleCaptions={() => stageRef.current?.toggleCaptions?.()}
+                onToggleFullscreen={() => stageRef.current?.toggleFullscreen?.()}
               />
             </div>
           )}

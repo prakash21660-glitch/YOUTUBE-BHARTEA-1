@@ -54,7 +54,10 @@ import {
   type BharteaSubCategoryMap,
 } from './utils/bharteaStore';
 import { prefetchBharteaThumbnails } from './utils/thumbnailCache';
-import { prefetchBharteaPostAndAnimMedia } from './utils/mediaOfflineCache';
+import {
+  prefetchBharteaPostAndAnimMedia,
+  requestPersistentStorage,
+} from './utils/mediaOfflineCache';
 import {
   isQuotaExceededError,
   testConnection,
@@ -612,9 +615,10 @@ export default function App() {
     []
   );
 
-  // Startup Firestore connection check
+  // Startup Firestore connection check & persistent offline storage protection
   useEffect(() => {
     void testConnection();
+    void requestPersistentStorage();
   }, []);
 
   // Load POST, ANIMATION, and VIDEO items locally first, then merge any live cloud snapshot

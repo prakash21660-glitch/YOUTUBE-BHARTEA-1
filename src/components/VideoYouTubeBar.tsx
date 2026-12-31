@@ -490,7 +490,9 @@ export const VideoYouTubeBar: React.FC<VideoYouTubeBarProps> = ({
                     }
                   }}
                   onError={() => {
-                    if (detectedYoutubeId && thumbSrc !== `https://i.ytimg.com/vi/${detectedYoutubeId}/hqdefault.jpg`) {
+                    if (detectedYoutubeId && thumbSrc !== `https://i.ytimg.com/vi/${detectedYoutubeId}/mqdefault.jpg`) {
+                      setThumbSrc(`https://i.ytimg.com/vi/${detectedYoutubeId}/mqdefault.jpg`);
+                    } else if (detectedYoutubeId && thumbSrc !== `https://i.ytimg.com/vi/${detectedYoutubeId}/hqdefault.jpg`) {
                       setThumbSrc(`https://i.ytimg.com/vi/${detectedYoutubeId}/hqdefault.jpg`);
                     } else {
                       setThumbSrc(null);
@@ -587,9 +589,14 @@ export const VideoYouTubeBar: React.FC<VideoYouTubeBarProps> = ({
                   >
                     <div className="relative aspect-video w-full overflow-hidden bg-black">
                       <img
-                        src={vid.thumbUrl}
+                        src={vid.thumbUrl.replace(
+                          /\/(?:maxresdefault|sddefault|hqdefault)\.jpg/i,
+                          '/mqdefault.jpg'
+                        )}
                         alt={vid.title}
                         loading="lazy"
+                        decoding="async"
+                        fetchPriority="low"
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                       />

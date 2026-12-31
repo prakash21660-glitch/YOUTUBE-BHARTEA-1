@@ -34,7 +34,7 @@ interface VideoPackEntry {
 }
 
 function buildThumb(youtubeId: string): string {
-  return `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
+  return `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg`;
 }
 
 export const VIDEO_PACK_ENTRIES: VideoPackEntry[] = [

@@ -31,11 +31,12 @@ function buildThumbCandidates(item: BharteaItem): string[] {
     if (!item.youtubeId) return;
     const yt = getYouTubeThumbUrls(item.youtubeId);
     if (item.isLive) {
+      pushUnique(`https://i.ytimg.com/vi/${item.youtubeId}/mqdefault_live.jpg`);
       pushUnique(`https://i.ytimg.com/vi/${item.youtubeId}/hqdefault_live.jpg`);
     }
     pushUnique(yt.primary);
     pushUnique(yt.fallback);
-    pushUnique(`https://img.youtube.com/vi/${item.youtubeId}/hqdefault.jpg`);
+    pushUnique(`https://img.youtube.com/vi/${item.youtubeId}/mqdefault.jpg`);
     pushUnique(`https://i.ytimg.com/vi/${item.youtubeId}/0.jpg`);
   };
 
@@ -86,10 +87,12 @@ export const BharteaThumbImage: React.FC<{
   );
 
   const [candidateIdx, setCandidateIdx] = useState(0);
+  const [retryTick, setRetryTick] = useState(0);
   const activeRemote = candidates[candidateIdx] ?? '';
   const [src, setSrc] = useState<string>(() => {
     if (!activeRemote) return '';
-    return getMemoryCachedThumbnail(activeRemote) || activeRemote;
+    if (!isCacheableExternalThumbUrl(activeRemote)) return activeRemote;
+    return getMemoryCachedThumbnail(activeRemote) || '';
   });
   const [failed, setFailed] = useState(!activeRemote);
 
@@ -98,6 +101,18 @@ export const BharteaThumbImage: React.FC<{
     setCandidateIdx(0);
     setFailed(candidates.length === 0);
   }, [candidates]);
+
+  // When internet returns after viewing a fallback card offline, retry real thumbnail
+  useEffect(() => {
+    if (!failed || candidates.length === 0 || typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setCandidateIdx(0);
+      setFailed(false);
+      setRetryTick((t) => t + 1);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [failed, candidates.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,7 +136,9 @@ export const BharteaThumbImage: React.FC<{
     }
 
     const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
-    setSrc(onlineNow ? activeRemote : '');
+    if (onlineNow) {
+      setSrc(activeRemote);
+    }
 
     void (async () => {
       const cached = await getCachedThumbnailUrl(activeRemote);
@@ -136,23 +153,20 @@ export const BharteaThumbImage: React.FC<{
         if (candidateIdx + 1 < candidates.length) {
           setCandidateIdx((prev) => prev + 1);
         } else {
+          setSrc('');
           setFailed(true);
         }
         return;
       }
 
-      void downloadAndCacheThumbnail(activeRemote).then((dl) => {
-        if (!cancelled && dl) {
-          setSrc(dl);
-          setFailed(false);
-        }
-      });
+      // Do NOT eagerly fetch here — let native loading="lazy" download only when scrolled into view,
+      // then onLoad saves it permanently to IndexedDB for zero-data repeat views.
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [activeRemote, candidateIdx, candidates.length]);
+  }, [activeRemote, candidateIdx, candidates.length, retryTick]);
 
   const advanceOrFail = () => {
     if (candidateIdx + 1 < candidates.length) {
@@ -211,6 +225,7 @@ export const BharteaThumbImage: React.FC<{
       alt={item.title}
       loading="lazy"
       decoding="async"
+      fetchPriority="low"
       draggable={false}
       referrerPolicy="no-referrer"
       className={className}

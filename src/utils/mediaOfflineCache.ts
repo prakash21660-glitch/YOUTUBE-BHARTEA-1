@@ -130,13 +130,37 @@ export async function getCachedMediaObjectUrl(url: string): Promise<string | nul
   }
 }
 
+const MAX_OPEN_MEDIA_BYTES = 80 * 1024 * 1024; // 80 MB safety cap when user actively opens a file
+
+let persistRequested = false;
+
+/**
+ * Asks the browser to protect saved POSTs, ANIMATIONs, and thumbnails from automatic eviction.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (persistRequested) return false;
+  persistRequested = true;
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+  try {
+    const already = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    if (already) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Downloads remote POST/ANIMATION media once and saves it permanently on device.
  * Subsequent views load directly from IndexedDB with zero internet required.
  */
-export async function downloadAndCacheMedia(url: string): Promise<string | null> {
+export async function downloadAndCacheMedia(
+  url: string,
+  options?: { maxBytes?: number }
+): Promise<string | null> {
   if (!isCacheableOfflineMediaUrl(url)) return null;
   const trimmed = url.trim();
+  const maxBytes = options?.maxBytes ?? MAX_OPEN_MEDIA_BYTES;
 
   const mem = memoryUrlMap.get(trimmed);
   if (mem) return mem;
@@ -159,8 +183,17 @@ export async function downloadAndCacheMedia(url: string): Promise<string | null>
         cache: 'force-cache',
       });
       if (!response.ok) return null;
+
+      const contentLengthHeader = response.headers.get('content-length');
+      if (contentLengthHeader) {
+        const declaredSize = Number(contentLengthHeader);
+        if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+          return null;
+        }
+      }
+
       const blob = await response.blob();
-      if (blob.size === 0) return null;
+      if (blob.size === 0 || blob.size > maxBytes) return null;
       // Avoid caching HTML error pages instead of actual media
       if (blob.type.startsWith('text/html')) return null;
 
@@ -199,23 +232,36 @@ export async function downloadAndCacheMedia(url: string): Promise<string | null>
   return task;
 }
 
+function isSaveDataOrSlowNet(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const conn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  return conn.effectiveType === 'slow-2g' || conn.effectiveType === '2g';
+}
+
 /**
- * Gently pre-saves remote POST & ANIMATION images and PDFs once in the background
- * so students never need internet again for the same post/animation.
- * Large external videos are cached automatically on first open to save mobile data.
+ * Automatically pre-saves lightweight remote POST & ANIMATION images, PDFs,
+ * dropdown attachments, and thumbnails once in the background when not on Data Saver.
+ * External videos are cached strictly on-demand when the user actually opens them
+ * so mobile data is never wasted upfront.
  */
 export async function prefetchBharteaPostAndAnimMedia(items: BharteaItem[]): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (isSaveDataOrSlowNet()) return;
   if (!Array.isArray(items) || items.length === 0) return;
 
-  const urls: string[] = [];
+  const fastUrls: string[] = [];
   const seen = new Set<string>();
-  const push = (u?: string | null) => {
+
+  const push = (u: string | null | undefined) => {
     const trimmed = u?.trim();
     if (!trimmed || !isCacheableOfflineMediaUrl(trimmed) || seen.has(trimmed)) return;
     if (cachedUrlSet.has(trimmed) || memoryUrlMap.has(trimmed)) return;
     seen.add(trimmed);
-    urls.push(trimmed);
+    fastUrls.push(trimmed);
   };
 
   for (const item of items) {
@@ -224,15 +270,19 @@ export async function prefetchBharteaPostAndAnimMedia(items: BharteaItem[]): Pro
     if (item.sourceType === 'url' && (item.kind === 'image' || item.kind === 'pdf')) {
       push(item.url);
     }
+    if (item.thumbnailUrl) {
+      push(item.thumbnailUrl);
+    }
     const dd = item.dropdownContent;
     if (dd && dd.sourceType === 'url' && (dd.kind === 'image' || dd.kind === 'pdf')) {
       push(dd.url);
     }
   }
 
+  // Save lightweight images & PDFs in tiny batches of 2
   const BATCH = 2;
-  for (let i = 0; i < urls.length; i += BATCH) {
+  for (let i = 0; i < fastUrls.length; i += BATCH) {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    await Promise.all(urls.slice(i, i + BATCH).map((u) => downloadAndCacheMedia(u)));
+    await Promise.all(fastUrls.slice(i, i + BATCH).map((u) => downloadAndCacheMedia(u)));
   }
 }

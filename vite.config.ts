@@ -84,7 +84,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'bhartea-thumbnails-cache',
                 expiration: {
-                  maxEntries: 300,
+                  maxEntries: 600,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
@@ -101,7 +101,54 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'bhartea-ext-images-cache',
                 expiration: {
-                  maxEntries: 300,
+                  maxEntries: 600,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ url }) => {
+                if (!/^https?:$/i.test(url.protocol) || url.origin === self.location.origin) {
+                  return false;
+                }
+                const host = url.hostname.toLowerCase();
+                if (
+                  host.includes('youtube.com') ||
+                  host.includes('youtube-nocookie.com') ||
+                  host.includes('youtu.be') ||
+                  host.includes('vimeo.com') ||
+                  host.includes('dailymotion.com') ||
+                  host.includes('firestore.googleapis.com') ||
+                  host.includes('firebase')
+                ) {
+                  return false;
+                }
+                return /\.(?:pdf|mp4|webm|mov|m4v|gif|avif|webp|svg|png|jpe?g)(?:$|\?)/i.test(
+                  url.pathname + url.search
+                );
+              },
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'bhartea-ext-media-cache',
+                expiration: {
+                  maxEntries: 250,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'bhartea-fonts-cache',
+                expiration: {
+                  maxEntries: 30,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {

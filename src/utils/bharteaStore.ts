@@ -773,8 +773,8 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
 
 export function getYouTubeThumbUrls(videoId: string): { primary: string; fallback: string } {
   return {
-    primary: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    fallback: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    primary: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    fallback: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
   };
 }
 
