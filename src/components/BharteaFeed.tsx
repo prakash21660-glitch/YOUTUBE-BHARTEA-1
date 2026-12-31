@@ -44,15 +44,6 @@ import {
   isThumbUrlCachedOffline,
 } from '../utils/thumbnailCache';
 import {
-  YouTubeControlBar,
-  loadPreferredVideoQuality,
-  loadPreferredVideoSpeed,
-  savePreferredVideoQuality,
-  savePreferredVideoSpeed,
-  type YouTubePlayerStateSnapshot,
-  type YouTubeQualityCode,
-} from './YouTubeControlBar';
-import {
   formatAnimationDuration,
   getAnimationSpecById,
   type AnimationPalette,
@@ -91,19 +82,6 @@ interface YouTubePlayerInstance {
   getDuration: () => number;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getPlayerState: () => number;
-  playVideo?: () => void;
-  pauseVideo?: () => void;
-  mute?: () => void;
-  unMute?: () => void;
-  isMuted?: () => boolean;
-  setVolume?: (volume: number) => void;
-  setPlaybackRate?: (suggestedRate: number) => void;
-  getPlaybackRate?: () => number;
-  setPlaybackQuality?: (suggestedQuality: string) => void;
-  setPlaybackQualityRange?: (min: string, max: string) => void;
-  loadModule?: (module: string) => void;
-  unloadModule?: (module: string) => void;
-  setOption?: (module: string, option: string, value: unknown) => void;
   destroy: () => void;
 }
 
@@ -116,7 +94,6 @@ interface YouTubePlayerOptions {
   events?: {
     onReady?: (event: { target: YouTubePlayerInstance }) => void;
     onStateChange?: (event: { data: number; target: YouTubePlayerInstance }) => void;
-    onPlaybackRateChange?: (event: { data: number; target: YouTubePlayerInstance }) => void;
     onError?: (event: { data?: number; target: YouTubePlayerInstance }) => void;
   };
 }
@@ -197,28 +174,6 @@ function loadYouTubeIframeApi(): Promise<YouTubeNamespace | null> {
 
 interface AnimStageHandle {
   seekTo: (fraction: number) => void;
-  togglePlay?: () => void;
-  seekBy?: (deltaSeconds: number) => void;
-  toggleMute?: () => void;
-  setQuality?: (quality: YouTubeQualityCode) => void;
-  setSpeed?: (speed: number) => void;
-  toggleLoop?: () => void;
-  toggleCaptions?: () => void;
-  toggleFullscreen?: () => void;
-}
-
-function createInitialYtState(): YouTubePlayerStateSnapshot {
-  return {
-    isPlaying: false,
-    isMuted: false,
-    currentTime: 0,
-    duration: 0,
-    quality: loadPreferredVideoQuality(),
-    speed: loadPreferredVideoSpeed(),
-    loop: false,
-    captionsOn: false,
-    isFullscreen: false,
-  };
 }
 
 const DEFAULT_ANIM_PALETTE: AnimationPalette = {
@@ -622,7 +577,8 @@ const InteractiveSpectrumTimeline: React.FC<{
 /**
  * YouTube video & live stream player backed by standard youtube.com embed + official
  * free YouTube IFrame JS API (no API key). Opens ready-to-play without forced autoplay
- * in VIDEO mode and leaves every native YouTube icon + control bar 100% clickable.
+ * in VIDEO mode, defaults to 360p (vq=medium) to save student data, and keeps every
+ * native YouTube control & Settings icon 100% interactive.
  */
 const YouTubeVideoStage: React.FC<{
   youtubeId: string;
@@ -634,7 +590,6 @@ const YouTubeVideoStage: React.FC<{
   onProgress?: (fraction: number) => void;
   onLiveChange?: (isLive: boolean) => void;
   onPlaying?: () => void;
-  onStateChange?: (snapshot: YouTubePlayerStateSnapshot) => void;
 }> = ({
   youtubeId,
   title,
@@ -645,59 +600,22 @@ const YouTubeVideoStage: React.FC<{
   onProgress,
   onLiveChange,
   onPlaying,
-  onStateChange,
 }) => {
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const playerSlotRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const playerRef = useRef<YouTubePlayerInstance | null>(null);
   const onProgressRef = useRef(onProgress);
   const onLiveChangeRef = useRef(onLiveChange);
   const onPlayingRef = useRef(onPlaying);
-  const onStateChangeRef = useRef(onStateChange);
   const durationRef = useRef<number>(0);
-  const currentTimeRef = useRef<number>(0);
   const startedRef = useRef(false);
-  const isPlayingRef = useRef(false);
-  const isMutedRef = useRef(false);
-  const qualityRef = useRef<YouTubeQualityCode>(loadPreferredVideoQuality());
-  const speedRef = useRef<number>(loadPreferredVideoSpeed());
-  const loopRef = useRef(false);
-  const captionsRef = useRef(false);
-  const isFullscreenRef = useRef(false);
 
   const [hostMode, setHostMode] = useState<'primary' | 'nocookie-fallback' | 'blocked'>('primary');
   const [frameLoaded, setFrameLoaded] = useState(false);
-  const [reloadConfig, setReloadConfig] = useState<{
-    nonce: number;
-    startSec: number;
-    autoPlay: boolean;
-    quality: YouTubeQualityCode;
-  }>(() => ({
-    nonce: 0,
-    startSec: 0,
-    autoPlay,
-    quality: loadPreferredVideoQuality(),
-  }));
 
   onProgressRef.current = onProgress;
   onLiveChangeRef.current = onLiveChange;
   onPlayingRef.current = onPlaying;
-  onStateChangeRef.current = onStateChange;
-
-  const emitState = useCallback(() => {
-    onStateChangeRef.current?.({
-      isPlaying: isPlayingRef.current,
-      isMuted: isMutedRef.current,
-      currentTime: currentTimeRef.current,
-      duration: durationRef.current,
-      quality: qualityRef.current,
-      speed: speedRef.current,
-      loop: loopRef.current,
-      captionsOn: captionsRef.current,
-      isFullscreen: isFullscreenRef.current,
-    });
-  }, []);
 
   const posterItem = useMemo<BharteaItem>(
     () => ({
@@ -716,52 +634,13 @@ const YouTubeVideoStage: React.FC<{
     [youtubeId, title, thumbnailUrl, isLive]
   );
 
-  const sendCommand = useCallback(
-    (func: string, args: unknown[] = []) => {
-      const p = playerRef.current as Record<string, unknown> | null;
-      if (p && typeof p[func] === 'function') {
-        try {
-          (p[func] as (...a: unknown[]) => unknown)(...args);
-          return;
-        } catch {
-          // fall through to postMessage
-        }
-      }
-      const win = iframeRef.current?.contentWindow;
-      if (!win) return;
-      try {
-        win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
-      } catch {
-        // ignore cross-origin postMessage errors
-      }
-    },
-    []
-  );
-
-  // Reset cleanly when switching to a different video
   useEffect(() => {
-    const prefQ = loadPreferredVideoQuality();
-    const prefSpeed = loadPreferredVideoSpeed();
     setHostMode('primary');
     setFrameLoaded(false);
     durationRef.current = 0;
-    currentTimeRef.current = 0;
     startedRef.current = false;
-    isPlayingRef.current = false;
-    isMutedRef.current = false;
-    captionsRef.current = false;
-    qualityRef.current = prefQ;
-    speedRef.current = prefSpeed;
-    setReloadConfig({
-      nonce: 0,
-      startSec: 0,
-      autoPlay,
-      quality: prefQ,
-    });
-    emitState();
-  }, [youtubeId, isLive, autoPlay, emitState]);
+  }, [youtubeId, isLive, autoPlay]);
 
-  // Mount iframe directly inside a React-isolated container & bind free official YT.Player API
   useEffect(() => {
     if (hostMode === 'blocked') return;
     const slot = playerSlotRef.current;
@@ -778,7 +657,7 @@ const YouTubeVideoStage: React.FC<{
         : 'https://www.youtube.com';
 
     const params = new URLSearchParams({
-      autoplay: reloadConfig.autoPlay ? '1' : '0',
+      autoplay: autoPlay ? '1' : '0',
       playsinline: '1',
       rel: '0',
       iv_load_policy: '3',
@@ -790,18 +669,16 @@ const YouTubeVideoStage: React.FC<{
     if (typeof window !== 'undefined' && /^https?:/i.test(window.location.origin)) {
       params.set('origin', window.location.origin);
     }
-    if (reloadConfig.quality !== 'default') {
-      params.set('vq', reloadConfig.quality);
-    }
-    if (reloadConfig.startSec > 0 && !isLive) {
-      params.set('start', String(Math.floor(reloadConfig.startSec)));
+    if (!isLive) {
+      // Data-saver default (360p) while letting students switch quality freely in YouTube gear icon
+      params.set('vq', 'medium');
     }
 
     const src = `${embedHost}/embed/${youtubeId}?${params.toString()}`;
 
     slot.innerHTML = '';
     const iframe = document.createElement('iframe');
-    iframe.id = `bhartea-yt-${youtubeId}-${reloadConfig.nonce}-${Date.now()}`;
+    iframe.id = `bhartea-yt-${youtubeId}-${Date.now()}`;
     iframe.src = src;
     iframe.title = title;
     iframe.setAttribute('scrolling', 'no');
@@ -813,18 +690,17 @@ const YouTubeVideoStage: React.FC<{
     slot.appendChild(iframe);
     iframeRef.current = iframe;
 
-    // Never leave the poster overlay up longer than 750ms
+    // Never leave the poster overlay up longer than 700ms
     fadeTimer = window.setTimeout(() => {
       if (!disposed) setFrameLoaded(true);
-    }, 750);
+    }, 700);
 
-    const syncFromPlayer = (p: YouTubePlayerInstance | null) => {
+    const syncProgress = (p: YouTubePlayerInstance | null) => {
       if (!p || disposed) return;
       try {
         const dur = p.getDuration();
         const cur = p.getCurrentTime();
         const st = p.getPlayerState();
-        const muted = typeof p.isMuted === 'function' ? p.isMuted() : isMutedRef.current;
 
         if (typeof dur === 'number') {
           if (dur === 0 && st === 1) {
@@ -833,15 +709,9 @@ const YouTubeVideoStage: React.FC<{
             durationRef.current = dur;
           }
         }
-        if (typeof cur === 'number' && Number.isFinite(cur)) {
-          currentTimeRef.current = cur;
-          if (durationRef.current > 0) {
-            onProgressRef.current?.(Math.min(1, Math.max(0, cur / durationRef.current)));
-          }
+        if (typeof cur === 'number' && Number.isFinite(cur) && durationRef.current > 0) {
+          onProgressRef.current?.(Math.min(1, Math.max(0, cur / durationRef.current)));
         }
-        isMutedRef.current = muted;
-        isPlayingRef.current = st === 1 || st === 3;
-        emitState();
       } catch {
         // ignore transient player read errors
       }
@@ -849,7 +719,7 @@ const YouTubeVideoStage: React.FC<{
 
     const startPolling = (p: YouTubePlayerInstance) => {
       if (pollTimer !== null) window.clearInterval(pollTimer);
-      pollTimer = window.setInterval(() => syncFromPlayer(p), 300);
+      pollTimer = window.setInterval(() => syncProgress(p), 300);
     };
 
     const attachYtPlayer = () => {
@@ -867,79 +737,37 @@ const YouTubeVideoStage: React.FC<{
                 if (disposed) return;
                 playerRef.current = target;
                 setFrameLoaded(true);
-                try {
-                  if (speedRef.current !== 1 && typeof target.setPlaybackRate === 'function') {
-                    target.setPlaybackRate(speedRef.current);
-                  }
-                  if (
-                    qualityRef.current !== 'default' &&
-                    typeof target.setPlaybackQualityRange === 'function'
-                  ) {
-                    target.setPlaybackQualityRange(qualityRef.current, qualityRef.current);
-                  }
-                } catch {
-                  // ignore unsupported methods
-                }
-                syncFromPlayer(target);
+                syncProgress(target);
               },
               onStateChange: ({ data, target }) => {
                 if (disposed) return;
                 playerRef.current = target;
                 setFrameLoaded(true);
 
-                if (data === 1 || data === 3) {
-                  if (data === 1) {
-                    isPlayingRef.current = true;
-                    if (!startedRef.current) {
-                      startedRef.current = true;
-                      onPlayingRef.current?.();
-                    }
-                    try {
-                      if (speedRef.current !== 1 && typeof target.setPlaybackRate === 'function') {
-                        target.setPlaybackRate(speedRef.current);
-                      }
-                    } catch {
-                      // ignore
-                    }
-                    startPolling(target);
+                if (data === 1) {
+                  if (!startedRef.current) {
+                    startedRef.current = true;
+                    onPlayingRef.current?.();
                   }
-                  syncFromPlayer(target);
-                } else if (data === 2) {
-                  isPlayingRef.current = false;
+                  syncProgress(target);
+                  startPolling(target);
+                } else if (data === 2 || data === 3) {
                   if (pollTimer !== null) {
                     window.clearInterval(pollTimer);
                     pollTimer = null;
                   }
-                  syncFromPlayer(target);
+                  syncProgress(target);
                 } else if (data === 0) {
                   if (pollTimer !== null) {
                     window.clearInterval(pollTimer);
                     pollTimer = null;
                   }
-                  if (loopRef.current && !isLive) {
-                    currentTimeRef.current = 0;
-                    target.seekTo(0, true);
-                    target.playVideo?.();
-                    onProgressRef.current?.(0);
-                  } else {
-                    isPlayingRef.current = false;
-                    onProgressRef.current?.(1);
-                    emitState();
-                  }
-                }
-              },
-              onPlaybackRateChange: ({ data }) => {
-                if (disposed) return;
-                if (typeof data === 'number' && Number.isFinite(data)) {
-                  speedRef.current = data;
-                  savePreferredVideoSpeed(data);
-                  emitState();
+                  onProgressRef.current?.(1);
                 }
               },
               onError: (evt) => {
                 if (disposed) return;
                 const code = evt?.data;
-                // Only fall back on real embed/network errors (2, 5, 100, 101, 150, 153)
                 if (typeof code === 'number') {
                   setHostMode((prev) => {
                     if (prev === 'primary' && !isLive && code !== 100) return 'nocookie-fallback';
@@ -966,7 +794,6 @@ const YouTubeVideoStage: React.FC<{
       setHostMode((prev) => (prev === 'primary' && !isLive ? 'nocookie-fallback' : 'blocked'));
     });
 
-    // Attach once immediately in case iframe load finishes before listener or API is already ready
     attachYtPlayer();
 
     return () => {
@@ -985,162 +812,44 @@ const YouTubeVideoStage: React.FC<{
       }
       slot.innerHTML = '';
     };
-  }, [youtubeId, title, isLive, hostMode, reloadConfig, emitState]);
-
-  useEffect(() => {
-    const handleFsChange = () => {
-      const fsEl =
-        document.fullscreenElement ||
-        (document as Document & { webkitFullscreenElement?: Element | null })
-          .webkitFullscreenElement ||
-        null;
-      isFullscreenRef.current = Boolean(
-        fsEl && (fsEl === wrapperRef.current || wrapperRef.current?.contains(fsEl))
-      );
-      emitState();
-    };
-    document.addEventListener('fullscreenchange', handleFsChange);
-    document.addEventListener('webkitfullscreenchange', handleFsChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFsChange);
-      document.removeEventListener('webkitfullscreenchange', handleFsChange);
-    };
-  }, [emitState]);
+  }, [youtubeId, title, isLive, autoPlay, hostMode]);
 
   useEffect(() => {
     if (stageRef) {
       stageRef.current = {
         seekTo: (fraction: number) => {
-          const dur = durationRef.current || playerRef.current?.getDuration() || 0;
-          if (Number.isFinite(dur) && dur > 0) {
-            durationRef.current = dur;
-            const clamped = Math.min(1, Math.max(0, fraction));
-            const nextSec = clamped * dur;
-            currentTimeRef.current = nextSec;
-            sendCommand('seekTo', [nextSec, true]);
-            onProgressRef.current?.(clamped);
-            emitState();
-          }
-        },
-        togglePlay: () => {
-          const p = playerRef.current;
-          const currentlyPlaying =
-            p && typeof p.getPlayerState === 'function'
-              ? p.getPlayerState() === 1
-              : isPlayingRef.current;
-          if (currentlyPlaying) {
-            sendCommand('pauseVideo');
-            isPlayingRef.current = false;
-          } else {
-            sendCommand('playVideo');
-            isPlayingRef.current = true;
-          }
-          emitState();
-        },
-        seekBy: (deltaSeconds: number) => {
-          const p = playerRef.current;
-          const cur =
-            p && typeof p.getCurrentTime === 'function'
-              ? p.getCurrentTime()
-              : currentTimeRef.current;
-          const dur =
-            p && typeof p.getDuration === 'function' ? p.getDuration() : durationRef.current;
-          if (Number.isFinite(dur) && dur > 0) durationRef.current = dur;
-          const rawNext = Math.max(0, (Number.isFinite(cur) ? cur : 0) + deltaSeconds);
-          const nextSec = dur > 0 ? Math.min(dur, rawNext) : rawNext;
-          currentTimeRef.current = nextSec;
-          sendCommand('seekTo', [nextSec, true]);
-          if (dur > 0) {
-            onProgressRef.current?.(Math.min(1, Math.max(0, nextSec / dur)));
-          }
-          emitState();
-        },
-        toggleMute: () => {
-          const p = playerRef.current;
-          const mutedNow =
-            p && typeof p.isMuted === 'function' ? p.isMuted() : isMutedRef.current;
-          if (mutedNow) {
-            sendCommand('unMute');
-            sendCommand('setVolume', [100]);
-            isMutedRef.current = false;
-          } else {
-            sendCommand('mute');
-            isMutedRef.current = true;
-          }
-          emitState();
-        },
-        setQuality: (quality: YouTubeQualityCode) => {
-          qualityRef.current = quality;
-          savePreferredVideoQuality(quality);
-          if (quality !== 'default') {
-            sendCommand('setPlaybackQualityRange', [quality, quality]);
-            sendCommand('setPlaybackQuality', [quality]);
-          } else {
-            sendCommand('setPlaybackQuality', ['default']);
-          }
-          const resumeSec =
-            playerRef.current && typeof playerRef.current.getCurrentTime === 'function'
-              ? playerRef.current.getCurrentTime()
-              : currentTimeRef.current;
-          const wasPlaying = isPlayingRef.current;
-          setReloadConfig((prev) => ({
-            nonce: prev.nonce + 1,
-            startSec: Number.isFinite(resumeSec) ? resumeSec : 0,
-            autoPlay: wasPlaying,
-            quality,
-          }));
-          emitState();
-        },
-        setSpeed: (speed: number) => {
-          speedRef.current = speed;
-          savePreferredVideoSpeed(speed);
-          sendCommand('setPlaybackRate', [speed]);
-          emitState();
-        },
-        toggleLoop: () => {
-          loopRef.current = !loopRef.current;
-          emitState();
-        },
-        toggleCaptions: () => {
-          const next = !captionsRef.current;
-          captionsRef.current = next;
-          if (next) {
-            sendCommand('loadModule', ['captions']);
-            sendCommand('setOption', ['captions', 'track', {}]);
-          } else {
-            sendCommand('unloadModule', ['captions']);
-          }
-          emitState();
-        },
-        toggleFullscreen: () => {
-          const el = wrapperRef.current as
-            | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
-            | null;
-          const doc = document as Document & {
-            webkitExitFullscreen?: () => Promise<void> | void;
-            webkitFullscreenElement?: Element | null;
-          };
-          const activeFs = doc.fullscreenElement || doc.webkitFullscreenElement;
-          if (activeFs) {
-            if (typeof doc.exitFullscreen === 'function') {
-              void doc.exitFullscreen().catch(() => {});
-            } else if (typeof doc.webkitExitFullscreen === 'function') {
-              void doc.webkitExitFullscreen();
-            }
-          } else if (el) {
-            if (typeof el.requestFullscreen === 'function') {
-              void el.requestFullscreen().catch(() => {});
-            } else if (typeof el.webkitRequestFullscreen === 'function') {
-              void el.webkitRequestFullscreen();
+          let dur = durationRef.current;
+          if ((!Number.isFinite(dur) || dur <= 0) && playerRef.current) {
+            try {
+              dur = playerRef.current.getDuration();
+            } catch {
+              dur = 0;
             }
           }
+          if (!Number.isFinite(dur) || dur <= 0) return;
+          durationRef.current = dur;
+          const clamped = Math.min(1, Math.max(0, fraction));
+          const nextSec = clamped * dur;
+          try {
+            if (playerRef.current && typeof playerRef.current.seekTo === 'function') {
+              playerRef.current.seekTo(nextSec, true);
+            } else {
+              iframeRef.current?.contentWindow?.postMessage(
+                JSON.stringify({ event: 'command', func: 'seekTo', args: [nextSec, true] }),
+                '*'
+              );
+            }
+          } catch {
+            // ignore seek errors
+          }
+          onProgressRef.current?.(clamped);
         },
       };
     }
     return () => {
       if (stageRef) stageRef.current = null;
     };
-  }, [stageRef, sendCommand, emitState]);
+  }, [stageRef]);
 
   if (hostMode === 'blocked') {
     return (
@@ -1170,7 +879,7 @@ const YouTubeVideoStage: React.FC<{
   }
 
   return (
-    <div ref={wrapperRef} className="relative h-full w-full overflow-hidden bg-black">
+    <div className="relative h-full w-full overflow-hidden bg-black">
       {!frameLoaded && (
         <div
           aria-hidden="true"
@@ -1184,6 +893,57 @@ const YouTubeVideoStage: React.FC<{
       )}
       <div ref={playerSlotRef} className="h-full w-full bg-black" />
     </div>
+  );
+};
+
+/**
+ * Direct uploaded MP4/WebM stage for the VIDEO section — no forced autoplay,
+ * native controls, and synced with the spectrum timeline below.
+ */
+const DirectVideoStage: React.FC<{
+  src: string;
+  poster?: string;
+  stageRef?: React.MutableRefObject<AnimStageHandle | null>;
+  onProgress?: (fraction: number) => void;
+}> = ({ src, poster, stageRef, onProgress }) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stageRef) return;
+    stageRef.current = {
+      seekTo: (fraction: number) => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          const clamped = Math.min(1, Math.max(0, fraction));
+          video.currentTime = clamped * video.duration;
+          onProgressRef.current?.(clamped);
+        }
+      },
+    };
+    return () => {
+      stageRef.current = null;
+    };
+  }, [src, stageRef]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      poster={poster}
+      preload="metadata"
+      controls
+      playsInline
+      onTimeUpdate={(e) => {
+        const v = e.currentTarget;
+        if (Number.isFinite(v.duration) && v.duration > 0) {
+          onProgressRef.current?.(Math.min(1, Math.max(0, v.currentTime / v.duration)));
+        }
+      }}
+      onEnded={() => onProgressRef.current?.(1)}
+      className="h-full w-full bg-black object-contain"
+    />
   );
 };
 
@@ -1435,7 +1195,6 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
   const [isAnimInfoOpen, setIsAnimInfoOpen] = useState(false);
   const [isAnimChromeHidden, setIsAnimChromeHidden] = useState(false);
   const [isVideoSearchActive, setIsVideoSearchActive] = useState(false);
-  const [ytState, setYtState] = useState<YouTubePlayerStateSnapshot>(createInitialYtState);
   const [swipeDir, setSwipeDir] = useState<1 | -1>(1);
   const [dragX, setDragX] = useState(0);
   const [viewerBodyEl, setViewerBodyEl] = useState<HTMLDivElement | null>(null);
@@ -1464,6 +1223,12 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
     animScrollRef.current = el;
     setViewerBodyEl(el);
   }, []);
+
+  useEffect(() => {
+    if (category === 'video') {
+      void loadYouTubeIframeApi();
+    }
+  }, [category]);
 
   useEffect(() => {
     return () => {
@@ -1885,9 +1650,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
   const isInteractiveSwipeBlocker = useCallback((target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
     return Boolean(
-      target.closest(
-        'button, a, input, textarea, select, iframe, [role="slider"], [data-yt-control-bar="1"]'
-      )
+      target.closest('button, a, input, textarea, select, iframe, [role="slider"]')
     );
   }, []);
 
@@ -2156,10 +1919,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
 
   const handleBlankScreenClick = useCallback((e: React.MouseEvent) => {
     const target = e.target as Element | null;
-    if (
-      target &&
-      target.closest('button, a, input, textarea, select, [role="slider"], [data-yt-control-bar="1"]')
-    ) {
+    if (target && target.closest('button, a, input, textarea, select, [role="slider"]')) {
       return;
     }
     if (suppressTapRevealRef.current) {
@@ -2965,7 +2725,6 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                           thumbnailUrl={resolveThumbSrc(selected)}
                           stageRef={animStageRef}
                           onProgress={handleAnimProgress}
-                          onStateChange={setYtState}
                         />
                       </div>
                     ) : selected.kind === 'link' && safeSelectedUrl ? (
@@ -2986,13 +2745,11 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                       </div>
                     ) : selected.kind === 'video' && activeMediaSrc ? (
                       <div className="aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] overflow-hidden bg-black">
-                        <video
+                        <DirectVideoStage
                           src={activeMediaSrc}
                           poster={resolveThumbSrc(selected)}
-                          preload="metadata"
-                          controls
-                          playsInline
-                          className="h-full w-full bg-black object-contain"
+                          stageRef={animStageRef}
+                          onProgress={handleAnimProgress}
                         />
                       </div>
                     ) : selected.kind === 'video' && !activeMediaSrc ? (
@@ -3032,8 +2789,8 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* Interactive multi-color timeline & YouTube controls/settings bar below video — hides cleanly on blank-screen tap */}
-                  {((selected.kind === 'youtube' && selected.youtubeId) ||
+                  {/* Interactive multi-color timeline below video — hides cleanly on blank-screen tap */}
+                  {((selected.kind === 'youtube' && selected.youtubeId && !selected.isLive) ||
                     (selected.kind === 'video' && activeMediaSrc)) && (
                     <div
                       aria-hidden={isAnimChromeHidden}
@@ -3046,26 +2803,6 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                         thumbRef={timelineThumbRef}
                         onSeek={handleAnimSeek}
                       />
-                      {selected.kind === 'youtube' && selected.youtubeId && (
-                        <YouTubeControlBar
-                          state={ytState}
-                          isLive={Boolean(selected.isLive)}
-                          chromeHidden={isAnimChromeHidden}
-                          youtubeUrl={
-                            selected.isLive
-                              ? `https://www.youtube.com/live/${selected.youtubeId}`
-                              : `https://www.youtube.com/watch?v=${selected.youtubeId}`
-                          }
-                          onTogglePlay={() => animStageRef.current?.togglePlay?.()}
-                          onSeekBy={(d) => animStageRef.current?.seekBy?.(d)}
-                          onToggleMute={() => animStageRef.current?.toggleMute?.()}
-                          onChangeQuality={(q) => animStageRef.current?.setQuality?.(q)}
-                          onChangeSpeed={(s) => animStageRef.current?.setSpeed?.(s)}
-                          onToggleLoop={() => animStageRef.current?.toggleLoop?.()}
-                          onToggleCaptions={() => animStageRef.current?.toggleCaptions?.()}
-                          onToggleFullscreen={() => animStageRef.current?.toggleFullscreen?.()}
-                        />
-                      )}
                     </div>
                   )}
 
@@ -3092,7 +2829,6 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
 }) => {
   const [isChromeHidden, setIsChromeHidden] = useState(false);
   const [detectedLive, setDetectedLive] = useState(false);
-  const [ytState, setYtState] = useState<YouTubePlayerStateSnapshot>(createInitialYtState);
   const stageRef = useRef<AnimStageHandle | null>(null);
   const timelineFillRef = useRef<HTMLDivElement | null>(null);
   const timelineThumbRef = useRef<HTMLDivElement | null>(null);
@@ -3249,7 +2985,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
         <div
           onClick={(e) => {
             const target = e.target as Element | null;
-            if (target?.closest('[data-yt-control-bar="1"]')) return;
+            if (target?.closest('button, a, input, textarea, select, [role="slider"]')) return;
             setIsChromeHidden((h) => !h);
           }}
           className="flex min-h-0 flex-1 flex-col items-stretch overflow-x-hidden overflow-y-auto px-0 pt-10 sm:pt-11 pb-safe cursor-pointer select-none"
@@ -3265,12 +3001,11 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 </p>
               </div>
             ) : isDirectVideo && video.url ? (
-              <video
+              <DirectVideoStage
                 src={video.url}
-                preload="metadata"
-                controls
-                playsInline
-                className="h-full w-full bg-black object-contain"
+                poster={resolveThumbSrc(video)}
+                stageRef={stageRef}
+                onProgress={handleProgress}
               />
             ) : isEmbedUrl ? (
               <iframe
@@ -3292,42 +3027,21 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 stageRef={stageRef}
                 onProgress={handleProgress}
                 onLiveChange={setDetectedLive}
-                onStateChange={setYtState}
               />
             ) : null}
           </div>
 
-          {!isDirectVideo && !isEmbedUrl && video.youtubeId && (
+          {(isDirectVideo || (!isEmbedUrl && video.youtubeId)) && !isLiveActive && (
             <div
               aria-hidden={isChromeHidden}
               className={`w-full shrink-0 transition-opacity duration-200 ${
                 isChromeHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
               }`}
             >
-              {!isLiveActive && (
-                <InteractiveSpectrumTimeline
-                  fillRef={timelineFillRef}
-                  thumbRef={timelineThumbRef}
-                  onSeek={handleSeek}
-                />
-              )}
-              <YouTubeControlBar
-                state={ytState}
-                isLive={isLiveActive}
-                chromeHidden={isChromeHidden}
-                youtubeUrl={
-                  isLiveActive
-                    ? `https://www.youtube.com/live/${video.youtubeId}`
-                    : `https://www.youtube.com/watch?v=${video.youtubeId}`
-                }
-                onTogglePlay={() => stageRef.current?.togglePlay?.()}
-                onSeekBy={(d) => stageRef.current?.seekBy?.(d)}
-                onToggleMute={() => stageRef.current?.toggleMute?.()}
-                onChangeQuality={(q) => stageRef.current?.setQuality?.(q)}
-                onChangeSpeed={(s) => stageRef.current?.setSpeed?.(s)}
-                onToggleLoop={() => stageRef.current?.toggleLoop?.()}
-                onToggleCaptions={() => stageRef.current?.toggleCaptions?.()}
-                onToggleFullscreen={() => stageRef.current?.toggleFullscreen?.()}
+              <InteractiveSpectrumTimeline
+                fillRef={timelineFillRef}
+                thumbRef={timelineThumbRef}
+                onSeek={handleSeek}
               />
             </div>
           )}
