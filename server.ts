@@ -382,8 +382,16 @@ async function startServer() {
   const appletFirebaseConfig = loadFirebaseAppletConfig();
 
   function loadServiceAccount(): ServiceAccountCreds | null {
-    const raw = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+    let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
     if (!raw) return null;
+    if (!raw.startsWith('{')) {
+      try {
+        const decoded = Buffer.from(raw, 'base64').toString('utf8').trim();
+        if (decoded.startsWith('{')) raw = decoded;
+      } catch {
+        // ignore base64 decode failure
+      }
+    }
     try {
       const parsed = JSON.parse(raw) as Partial<ServiceAccountCreds>;
       if (
@@ -502,19 +510,35 @@ async function startServer() {
     return fields;
   }
 
+  function getFrontendProjectId(): string {
+    return (
+      (process.env.VITE_FIREBASE_PROJECT_ID || '').trim() ||
+      (appletFirebaseConfig.projectId || '').trim() ||
+      'gen-lang-client-0670846095'
+    );
+  }
+
+  function getFirestoreDatabaseId(frontendProjectId: string): string {
+    const envDb = (process.env.VITE_FIREBASE_DATABASE_ID || '').trim();
+    if (envDb) return envDb;
+    if (frontendProjectId === (appletFirebaseConfig.projectId || '').trim()) {
+      return (appletFirebaseConfig.firestoreDatabaseId || '').trim() || '(default)';
+    }
+    return '(default)';
+  }
+
   app.get('/api/admin/cloud/status', (req, res) => {
     if (!isValidAdminSession(req)) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
     const sa = loadServiceAccount();
+    const frontendProjectId = getFrontendProjectId();
     res.json({
       configured: Boolean(sa),
-      projectId:
-        sa?.project_id ||
-        process.env.VITE_FIREBASE_PROJECT_ID ||
-        appletFirebaseConfig.projectId ||
-        'gen-lang-client-0670846095',
+      projectId: sa?.project_id || frontendProjectId,
+      frontendProjectId,
+      projectMismatch: Boolean(sa && sa.project_id !== frontendProjectId),
     });
   });
 
@@ -532,6 +556,13 @@ async function startServer() {
       });
       return;
     }
+    const frontendProjectId = getFrontendProjectId();
+    if (sa.project_id !== frontendProjectId) {
+      res.status(400).json({
+        error: `Service Account belongs to "${sa.project_id}", but app uses "${frontendProjectId}". Use matching FIREBASE_SERVICE_ACCOUNT or update VITE_FIREBASE_* Secrets.`,
+      });
+      return;
+    }
     const rawWrites = Array.isArray(req.body?.writes) ? req.body.writes : [];
     if (rawWrites.length === 0) {
       res.json({ ok: true, count: 0 });
@@ -542,10 +573,7 @@ async function startServer() {
       return;
     }
 
-    const dbId =
-      (process.env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
-      (appletFirebaseConfig.firestoreDatabaseId || '').trim() ||
-      '(default)';
+    const dbId = getFirestoreDatabaseId(frontendProjectId);
     const writes: Array<Record<string, unknown>> = [];
     for (const entry of rawWrites) {
       const col = typeof entry?.collection === 'string' ? entry.collection : '';

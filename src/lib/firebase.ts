@@ -22,8 +22,13 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseAppletConfig.appId,
 };
 
+const envProjectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+const envDatabaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
 const databaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseAppletConfig.firestoreDatabaseId || '';
+  envDatabaseId ||
+  (envProjectId && envProjectId !== firebaseAppletConfig.projectId
+    ? ''
+    : firebaseAppletConfig.firestoreDatabaseId || '');
 
 const app = initializeApp(firebaseConfig);
 

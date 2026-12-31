@@ -183,8 +183,16 @@ function checkUnlockRateLimit(ip: string): boolean {
 }
 
 function loadServiceAccount(env: CloudflareEnv): ServiceAccountCreds | null {
-  const raw = (env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+  let raw = (env.FIREBASE_SERVICE_ACCOUNT || '').trim();
   if (!raw) return null;
+  if (!raw.startsWith('{')) {
+    try {
+      const decoded = atob(raw).trim();
+      if (decoded.startsWith('{')) raw = decoded;
+    } catch {
+      // ignore base64 decode failure
+    }
+  }
   try {
     const parsed = JSON.parse(raw) as Partial<ServiceAccountCreds>;
     if (
@@ -514,13 +522,15 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const ok = await verifySessionRequest(request, env);
     if (!ok) return jsonResponse({ error: 'Unauthorized' }, 401);
     const sa = loadServiceAccount(env);
+    const frontendProjectId =
+      (env.VITE_FIREBASE_PROJECT_ID || '').trim() ||
+      (firebaseAppletConfig.projectId || '').trim() ||
+      'gen-lang-client-0670846095';
     return jsonResponse({
       configured: Boolean(sa),
-      projectId:
-        sa?.project_id ||
-        env.VITE_FIREBASE_PROJECT_ID ||
-        firebaseAppletConfig.projectId ||
-        'gen-lang-client-0670846095',
+      projectId: sa?.project_id || frontendProjectId,
+      frontendProjectId,
+      projectMismatch: Boolean(sa && sa.project_id !== frontendProjectId),
     });
   }
 
@@ -540,6 +550,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         503
       );
     }
+    const frontendProjectId =
+      (env.VITE_FIREBASE_PROJECT_ID || '').trim() ||
+      (firebaseAppletConfig.projectId || '').trim() ||
+      'gen-lang-client-0670846095';
+    if (sa.project_id !== frontendProjectId) {
+      return jsonResponse(
+        {
+          error: `Service Account belongs to "${sa.project_id}", but app uses "${frontendProjectId}".`,
+        },
+        400
+      );
+    }
     const body = await readJsonBody(request);
     const rawWrites = Array.isArray(body.writes) ? body.writes : [];
     if (rawWrites.length === 0) return jsonResponse({ ok: true, count: 0 });
@@ -549,7 +571,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
     const dbId =
       (env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
-      (firebaseAppletConfig.firestoreDatabaseId || '').trim() ||
+      (frontendProjectId === (firebaseAppletConfig.projectId || '').trim()
+        ? (firebaseAppletConfig.firestoreDatabaseId || '').trim()
+        : '') ||
       '(default)';
     const writes: Array<Record<string, unknown>> = [];
     for (const entry of rawWrites) {

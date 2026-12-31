@@ -106,16 +106,14 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
           serverAvailable: true,
         };
       }
-      // Server reached, but ADMIN_PASSWORD secret is not configured — use instant in-app code
-      const localSet = hasLocalAdminPasscode();
       return {
-        configured: localSet,
-        source: localSet ? 'local' : 'unset',
-        serverAvailable: false,
+        configured: false,
+        source: 'unset',
+        serverAvailable: true,
       };
     }
   } catch {
-    // Offline or static host without /api — use instant in-app code
+    // Offline or static host without /api — fall back to local passcode
   }
 
   const localSet = hasLocalAdminPasscode();

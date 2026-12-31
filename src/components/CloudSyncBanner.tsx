@@ -10,6 +10,7 @@ interface CloudSyncBannerProps {
   notice: string | null;
   onDismissNotice: () => void;
   onSyncAll: () => void;
+  onConnectLiveSync?: () => void;
   onLockAdmin: () => void;
 }
 
@@ -20,40 +21,58 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
   notice,
   onDismissNotice,
   onSyncAll,
+  onConnectLiveSync,
   onLockAdmin,
 }) => {
   const [serverWriteReady, setServerWriteReady] = useState<boolean | null>(null);
+  const [projectMismatch, setProjectMismatch] = useState<{
+    saProject: string;
+    appProject: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOnline || isLocalMode) {
       setServerWriteReady(null);
+      setProjectMismatch(null);
       return;
     }
     let active = true;
     void fetchCloudSyncStatus().then((status) => {
       if (!active || !status) return;
       setServerWriteReady(status.configured);
+      if (status.projectMismatch && status.frontendProjectId) {
+        setProjectMismatch({
+          saProject: status.projectId,
+          appProject: status.frontendProjectId,
+        });
+      } else {
+        setProjectMismatch(null);
+      }
     });
     return () => {
       active = false;
     };
   }, [isOnline, isLocalMode]);
 
-  const isHealthy = isOnline && !isLocalMode && serverWriteReady !== false;
+  const isHealthy = isOnline && !isLocalMode && serverWriteReady !== false && !projectMismatch;
   const heading = isLocalMode
     ? 'Local Admin Mode'
     : !isOnline
       ? 'Offline Mode'
-      : serverWriteReady === false
-        ? 'Server Sync Key Pending'
-        : 'Firebase Connected';
+      : projectMismatch
+        ? 'Firebase Project Mismatch'
+        : serverWriteReady === false
+          ? 'Server Sync Key Pending'
+          : 'Firebase Connected';
   const subline = isLocalMode
-    ? 'Saved on this device · Add Cloudflare Secrets for live all-user sync'
+    ? 'Saved on this device only · Connect Live Sync for all users'
     : !isOnline
       ? `${FIREBASE_PROJECT_ID} · Changes saved locally`
-      : serverWriteReady === false
-        ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
-        : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
+      : projectMismatch
+        ? `Key is for ${projectMismatch.saProject}, app uses ${projectMismatch.appProject}`
+        : serverWriteReady === false
+          ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
+          : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
 
   return (
     <div className="space-y-2">
@@ -86,6 +105,17 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {isLocalMode && onConnectLiveSync && (
+            <button
+              type="button"
+              disabled={!isOnline}
+              onClick={onConnectLiveSync}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-600 px-3 text-[11px] font-bold text-white transition-colors hover:bg-amber-500 disabled:opacity-50 cursor-pointer disabled:cursor-default"
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Connect Live Sync</span>
+            </button>
+          )}
           {!isLocalMode && (
             <button
               type="button"
@@ -97,7 +127,7 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
                 className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>{isSyncing ? 'Syncing...' : 'Sync Settings'}</span>
+              <span>{isSyncing ? 'Syncing...' : 'Sync All Live'}</span>
             </button>
           )}
           <button

@@ -246,6 +246,7 @@ export default function App() {
   const appearanceDebounceRef = useRef<number | null>(null);
   const bharteaSubCategoriesRef = useRef<BharteaSubCategoryMap>(bharteaSubCategories);
   const topBarIntensityRef = useRef<number>(topBarIntensity);
+  const bharteaItemsRef = useRef<BharteaItem[]>(bharteaItems);
 
   activeRouteRef.current = activeRoute;
   isBrandPopupOpenRef.current = isBrandPopupOpen;
@@ -256,6 +257,7 @@ export default function App() {
   adminSessionTokenRef.current = adminSessionToken;
   bharteaSubCategoriesRef.current = bharteaSubCategories;
   topBarIntensityRef.current = topBarIntensity;
+  bharteaItemsRef.current = bharteaItems;
 
   // Background prefetch secondary screens after initial Home paint
   useEffect(() => {
@@ -363,8 +365,8 @@ export default function App() {
   const handleOpenCategoryAdmin = useCallback(
     (category: BharteaCategory) => {
       if (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) {
-        isLocalAdminUnlockedRef.current = true;
-        setIsLocalAdminUnlocked(true);
+        setIsAdminAccessModalOpen(true);
+        return;
       }
       if (!adminAccessEnabled) {
         setAdminAccessEnabled(true);
@@ -563,7 +565,11 @@ export default function App() {
     if (brandAdminTapCountRef.current >= 7) {
       brandAdminTapCountRef.current = 0;
       setIsBrandPopupOpen(false);
-      handleAdminUnlocked(null, 'local');
+      if (adminSessionTokenRef.current) {
+        handleAdminUnlocked(adminSessionTokenRef.current, 'server');
+      } else {
+        setIsAdminAccessModalOpen(true);
+      }
       return;
     }
 
@@ -754,14 +760,19 @@ export default function App() {
     setIsCloudSyncing(true);
     setCloudSyncNotice(null);
     try {
-      await pushAllSettingsAndPopupsToCloud({
+      const result = await pushAllSettingsAndPopupsToCloud({
         uid,
+        items: bharteaItemsRef.current,
         popups: brandPopupsRef.current,
         popupDeliverySettings: popupDeliverySettingsRef.current,
         subCategories: bharteaSubCategoriesRef.current,
         topBarIntensity: topBarIntensityRef.current,
       });
-      setCloudSyncNotice('All popups, categories & appearance synced live to every user.');
+      setCloudSyncNotice(
+        result.skippedLocalMediaCount > 0
+          ? `Synced ${result.syncedItemsCount} items, popups & settings live. (${result.skippedLocalMediaCount} device-uploaded files require a public URL for other users.)`
+          : `All ${result.syncedItemsCount} content items, popups, categories & appearance synced live to every user.`
+      );
     } catch (err) {
       reportCloudWriteError(err);
     } finally {
@@ -1414,6 +1425,7 @@ export default function App() {
                 notice={cloudSyncNotice}
                 onDismissNotice={() => setCloudSyncNotice(null)}
                 onSyncAll={() => void handleSyncAllSettingsToCloud()}
+                onConnectLiveSync={() => setIsAdminAccessModalOpen(true)}
                 onLockAdmin={handleLockAdmin}
               />
             }

@@ -601,6 +601,8 @@ export interface CloudWriteEntry {
 export interface CloudSyncStatus {
   configured: boolean;
   projectId: string;
+  frontendProjectId?: string;
+  projectMismatch?: boolean;
 }
 
 export class CloudSyncError extends Error {
@@ -631,6 +633,9 @@ export async function fetchCloudSyncStatus(): Promise<CloudSyncStatus | null> {
     return {
       configured: Boolean(data.configured),
       projectId: typeof data.projectId === 'string' ? data.projectId : FIREBASE_PROJECT_ID,
+      frontendProjectId:
+        typeof data.frontendProjectId === 'string' ? data.frontendProjectId : FIREBASE_PROJECT_ID,
+      projectMismatch: Boolean(data.projectMismatch),
     };
   } catch {
     return null;
@@ -842,12 +847,30 @@ export async function pushPopupsDiffToCloud(
 
 export async function pushAllSettingsAndPopupsToCloud(params: {
   uid: string;
+  items?: BharteaItem[];
   popups: BrandPopupMessage[];
   popupDeliverySettings: PopupDeliverySettings;
   subCategories: BharteaSubCategoryMap;
   topBarIntensity: number;
-}): Promise<void> {
+}): Promise<{ syncedItemsCount: number; skippedLocalMediaCount: number }> {
+  const itemWrites: CloudWriteEntry[] = [];
+  let skippedLocalMediaCount = 0;
+
+  for (const item of params.items ?? []) {
+    const sanitized = sanitizeContentItemForCloud(item, params.uid, false);
+    if (!sanitized) continue;
+    if (sanitized.skippedLocalMedia) {
+      skippedLocalMediaCount += 1;
+    }
+    itemWrites.push({
+      collection: CONTENT_ITEMS_COLLECTION,
+      id: item.id,
+      data: sanitized.payload as unknown as Record<string, unknown>,
+    });
+  }
+
   const writes: CloudWriteEntry[] = [
+    ...itemWrites,
     {
       collection: CONFIG_COLLECTION,
       id: 'subCategories',
@@ -866,4 +889,5 @@ export async function pushAllSettingsAndPopupsToCloud(params: {
     ...buildPopupDiffWrites([], params.popups, params.uid),
   ];
   await commitCloudWrites(writes);
+  return { syncedItemsCount: itemWrites.length, skippedLocalMediaCount };
 }

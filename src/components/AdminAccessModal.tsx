@@ -11,6 +11,7 @@ import {
   changeAdminPassword,
   changeLocalAdminPasscode,
   fetchAdminStatus,
+  setupAdminPassword,
   setupLocalAdminPasscode,
   unlockAdminWithPassword,
   verifyLocalAdminPasscode,
@@ -121,8 +122,9 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   const handleSetupPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     const pwd = passwordInput.trim();
-    if (pwd.length < MIN_LOCAL_PASSCODE_LENGTH) {
-      setErrorMsg(`Use at least ${MIN_LOCAL_PASSCODE_LENGTH} characters.`);
+    const minLen = serverAvailable ? MIN_SERVER_PASSWORD_LENGTH : MIN_LOCAL_PASSCODE_LENGTH;
+    if (pwd.length < minLen) {
+      setErrorMsg(`Use at least ${minLen} characters.`);
       return;
     }
     if (pwd !== confirmInput.trim()) {
@@ -132,6 +134,14 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     setIsSubmitting(true);
     setErrorMsg('');
     try {
+      if (serverAvailable) {
+        const result = await setupAdminPassword(pwd);
+        setPasswordSource(result.source);
+        setPasswordInput('');
+        setConfirmInput('');
+        onUnlocked(result.token, 'server');
+        return;
+      }
       await setupLocalAdminPasscode(pwd);
       setPasswordSource('local');
       setPasswordInput('');
@@ -268,7 +278,9 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                   setPasswordInput(e.target.value.slice(0, MAX_ADMIN_PASSWORD_LENGTH));
                   if (errorMsg) setErrorMsg('');
                 }}
-                placeholder="Set admin code (min 4 chars)"
+                placeholder={
+                  serverAvailable ? 'Set admin password (min 6 chars)' : 'Set admin code (min 4 chars)'
+                }
                 aria-label="Set admin code"
                 autoComplete="new-password"
                 className="min-h-[44px] w-full rounded-xl border border-black/15 bg-neutral-50 pl-3.5 pr-10 text-sm font-semibold text-neutral-900 placeholder:font-normal placeholder:text-neutral-400 focus:border-red-500 focus:outline-none dark:border-white/15 dark:bg-black/40 dark:text-white dark:placeholder:text-neutral-500"
@@ -308,7 +320,9 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
             )}
 
             <p className="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
-              Verified directly inside the app — no external login needed.
+              {serverAvailable
+                ? 'Creates a server session for live cloud sync to all users. Also set ADMIN_PASSWORD in Secrets before sharing.'
+                : 'Offline/local fallback — changes stay on this device until connected to server.'}
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-1">
