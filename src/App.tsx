@@ -1377,7 +1377,7 @@ export default function App() {
             onToggleTheme={() => setIsDark((d) => !d)}
             onOpenHome={goHome}
             onOpenAdminPanel={() => {
-              setIsAdminAccessModalOpen(true);
+              handleAdminUnlocked(null, 'local');
             }}
           />
         </Suspense>
