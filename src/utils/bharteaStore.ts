@@ -610,7 +610,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
         type: 'youtube-live-channel',
         channelId: channelParam,
         canonicalUrl: `https://www.youtube.com/channel/${channelParam}/live`,
-        embedUrl: `https://www.youtube.com/embed/live_stream?channel=${channelParam}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+        embedUrl: `https://www.youtube.com/embed/live_stream?channel=${channelParam}&autoplay=0&rel=0&playsinline=1&fs=1&controls=1`,
       };
     }
 
@@ -623,7 +623,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
           type: 'youtube-live-channel',
           channelId: chId,
           canonicalUrl: `https://www.youtube.com/channel/${chId}/live`,
-          embedUrl: `https://www.youtube.com/embed/live_stream?channel=${chId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+          embedUrl: `https://www.youtube.com/embed/live_stream?channel=${chId}&autoplay=0&rel=0&playsinline=1&fs=1&controls=1`,
         };
       }
     }
@@ -668,7 +668,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
         type: 'youtube-playlist',
         playlistId: listId,
         canonicalUrl: `https://www.youtube.com/playlist?list=${listId}`,
-        embedUrl: `https://www.youtube.com/embed/videoseries?list=${listId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+        embedUrl: `https://www.youtube.com/embed/videoseries?list=${listId}&autoplay=0&rel=0&playsinline=1&fs=1&controls=1`,
       };
     }
   }
@@ -689,7 +689,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
       return {
         type: 'external-embed',
         canonicalUrl: `https://vimeo.com/${id}`,
-        embedUrl: `https://player.vimeo.com/video/${id}?autoplay=1&muted=0`,
+        embedUrl: `https://player.vimeo.com/video/${id}?autoplay=0&muted=0`,
         provider: 'Vimeo',
         isLive: false,
       };
@@ -708,7 +708,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
       return {
         type: 'external-embed',
         canonicalUrl: `https://www.dailymotion.com/video/${dmId}`,
-        embedUrl: `https://www.dailymotion.com/embed/video/${dmId}?autoplay=1&mute=0`,
+        embedUrl: `https://www.dailymotion.com/embed/video/${dmId}?autoplay=0&mute=0`,
         provider: 'Dailymotion',
         isLive: false,
       };
@@ -740,7 +740,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
       return {
         type: 'external-embed',
         canonicalUrl: u.href,
-        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u.href)}&show_text=false&autoplay=1`,
+        embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u.href)}&show_text=false&autoplay=0`,
         provider: 'Facebook Video',
         isLive: /live/i.test(u.pathname),
       };
@@ -778,14 +778,13 @@ export function getYouTubeThumbUrls(videoId: string): { primary: string; fallbac
   };
 }
 
-export function detectKindFromUrl(url: string, category: BharteaCategory): BharteaMediaKind {
-  if (category === 'video') return 'youtube';
+export function detectKindFromUrl(url: string, _category: BharteaCategory): BharteaMediaKind {
   if (extractYouTubeId(url)) return 'youtube';
   const clean = url.split(/[?#]/)[0].toLowerCase();
   if (/\.pdf$/.test(clean)) return 'pdf';
-  if (/\.(mp4|webm|mov|m4v|ogv|ogg)$/.test(clean)) return 'video';
+  if (/\.(mp4|webm|mov|m4v|ogv|ogg|m3u8|mpd)$/.test(clean)) return 'video';
   if (/\.(png|jpe?g|gif|webp|avif|svg|bmp)$/.test(clean)) return 'image';
-  return category === 'post' ? 'link' : 'link';
+  return 'link';
 }
 
 export function detectKindFromFile(file: File, category: BharteaCategory): BharteaMediaKind {

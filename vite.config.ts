@@ -26,11 +26,8 @@ export default defineConfig(() => {
         manifest: false,
         workbox: {
           mode: 'production',
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json,webmanifest}'],
+          globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webp,json,webmanifest,wasm,pfb,icc}'],
           globIgnores: [
-            '**/pdfjs/**',
-            '**/pdf.worker*',
-            '**/vendor-pdfjs*',
             '**/AdminPanel-*',
             '**/PopupAdminManager-*',
             '**/BharteaAdminManager-*',

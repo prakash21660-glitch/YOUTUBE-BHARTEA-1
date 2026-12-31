@@ -396,7 +396,7 @@ export const BharteaAdminManager: React.FC<BharteaAdminManagerProps> = ({
     if (!isEditorOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        closeEditor();
+        closeEditorRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -534,6 +534,8 @@ export const BharteaAdminManager: React.FC<BharteaAdminManagerProps> = ({
     setIsSchedulePanelOpen(false);
     resetForm();
   };
+  const closeEditorRef = useRef(closeEditor);
+  closeEditorRef.current = closeEditor;
 
   const switchCategory = (cat: BharteaCategory) => {
     setActiveCat(cat);
@@ -662,7 +664,7 @@ export const BharteaAdminManager: React.FC<BharteaAdminManagerProps> = ({
         setIsSchedulePanelOpen((prev) => !prev);
       },
       close: () => {
-        closeEditor();
+        closeEditorRef.current();
       },
     };
     return () => {
@@ -1356,7 +1358,7 @@ export const BharteaAdminManager: React.FC<BharteaAdminManagerProps> = ({
 
     const previewEmbedUrl =
       liveYoutubeId
-        ? `https://www.youtube-nocookie.com/embed/${liveYoutubeId}?rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`
+        ? `https://www.youtube.com/embed/${liveYoutubeId}?autoplay=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium`
         : parsedVideoPreview?.type === 'youtube-live-channel' ||
             parsedVideoPreview?.type === 'youtube-playlist'
           ? parsedVideoPreview.embedUrl
@@ -2329,6 +2331,7 @@ export const BharteaAdminManager: React.FC<BharteaAdminManagerProps> = ({
                           <img
                             src={resolvedPreviewSrc}
                             alt="Card preview"
+                            onError={() => setPreviewLoadFailed(true)}
                             className="h-full w-full object-cover"
                           />
                         ) : (

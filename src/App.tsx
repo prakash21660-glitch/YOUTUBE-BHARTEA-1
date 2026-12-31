@@ -283,6 +283,17 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (brandPulseTimerRef.current !== null) window.clearTimeout(brandPulseTimerRef.current);
+      if (brandAdminTapTimerRef.current !== null) window.clearTimeout(brandAdminTapTimerRef.current);
+      if (brandPopupDelayTimerRef.current !== null) window.clearTimeout(brandPopupDelayTimerRef.current);
+      if (retryBharteaTimerRef.current !== null) window.clearTimeout(retryBharteaTimerRef.current);
+      if (launchPopupTimerRef.current !== null) window.clearTimeout(launchPopupTimerRef.current);
+      if (appearanceDebounceRef.current !== null) window.clearTimeout(appearanceDebounceRef.current);
+    };
+  }, []);
+
   const navigateTo = useCallback((route: AppRoute) => {
     setActiveRoute(route);
     try {
@@ -351,10 +362,15 @@ export default function App() {
 
   const handleOpenCategoryAdmin = useCallback(
     (category: BharteaCategory) => {
-      if (!adminAccessEnabled || (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current)) {
-        setIsAdminAccessModalOpen(true);
-        return;
+      if (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) {
+        isLocalAdminUnlockedRef.current = true;
+        setIsLocalAdminUnlocked(true);
       }
+      if (!adminAccessEnabled) {
+        setAdminAccessEnabled(true);
+        saveAdminAccessEnabled(true);
+      }
+      setIsAdminAccessModalOpen(false);
       setFocusedAdminCategory(category);
       setAdminSection('bhartea');
       navigateTo('admin-panel');
@@ -601,7 +617,7 @@ export default function App() {
         return;
       }
       if (err.status === 401) {
-        setCloudSyncNotice('Admin session expired. Please unlock Admin Panel with your password again.');
+        setCloudSyncNotice('Cloud sync session is inactive. Changes are saved locally on this device.');
         return;
       }
       if (err.status === 429) {
@@ -620,7 +636,7 @@ export default function App() {
     const msg = err instanceof Error ? err.message : String(err);
     if (/permission/i.test(msg)) {
       setCloudSyncNotice(
-        'Saved locally. Add FIREBASE_SERVICE_ACCOUNT in Settings → Secrets to enable password-only cloud writes.'
+        'Saved locally. Add FIREBASE_SERVICE_ACCOUNT in Settings → Secrets to enable cloud writes.'
       );
       return;
     }

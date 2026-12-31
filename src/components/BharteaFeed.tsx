@@ -65,6 +65,35 @@ function resolveThumbSrc(item: BharteaItem): string | undefined {
   return stored || builtIn;
 }
 
+function buildVideoEmbedSrc(rawUrl: string): string {
+  const safe = sanitizeSafeUrl(rawUrl) ?? rawUrl.trim();
+  if (!safe) return '';
+  if (!/youtube(?:-nocookie)?\.com\/embed\//i.test(safe)) {
+    return safe;
+  }
+  try {
+    const parsed = new URL(safe);
+    if (/youtube-nocookie\.com$/i.test(parsed.hostname)) {
+      parsed.hostname = 'www.youtube.com';
+    }
+    parsed.searchParams.delete('modestbranding');
+    parsed.searchParams.set('autoplay', '0');
+    parsed.searchParams.set('rel', '0');
+    parsed.searchParams.set('playsinline', '1');
+    parsed.searchParams.set('fs', '1');
+    parsed.searchParams.set('controls', '1');
+    if (!parsed.pathname.includes('live_stream')) {
+      parsed.searchParams.set('vq', 'medium');
+    }
+    if (typeof window !== 'undefined' && /^https?:/i.test(window.location.origin)) {
+      parsed.searchParams.set('origin', window.location.origin);
+    }
+    return parsed.toString();
+  } catch {
+    return safe;
+  }
+}
+
 export { BharteaThumbImage };
 
 interface BharteaFeedProps {
@@ -650,6 +679,7 @@ const YouTubeVideoStage: React.FC<{
     let playerBindingStarted = false;
     let pollTimer: number | null = null;
     let fadeTimer: number | null = null;
+    let bindFallbackTimer: number | null = null;
 
     const embedHost =
       hostMode === 'nocookie-fallback' && !isLive
@@ -725,81 +755,98 @@ const YouTubeVideoStage: React.FC<{
     const attachYtPlayer = () => {
       if (disposed || playerBindingStarted || playerRef.current) return;
       playerBindingStarted = true;
-      void loadYouTubeIframeApi().then((YT) => {
-        if (disposed || !YT || iframeRef.current !== iframe) {
-          playerBindingStarted = false;
-          return;
-        }
-        try {
-          const instance = new YT.Player(iframe, {
-            events: {
-              onReady: ({ target }) => {
-                if (disposed) return;
-                playerRef.current = target;
-                setFrameLoaded(true);
-                syncProgress(target);
-              },
-              onStateChange: ({ data, target }) => {
-                if (disposed) return;
-                playerRef.current = target;
-                setFrameLoaded(true);
+      void loadYouTubeIframeApi()
+        .then((YT) => {
+          if (disposed || !YT || iframeRef.current !== iframe) {
+            playerBindingStarted = false;
+            return;
+          }
+          try {
+            const instance = new YT.Player(iframe, {
+              events: {
+                onReady: ({ target }) => {
+                  if (disposed) return;
+                  playerRef.current = target;
+                  setFrameLoaded(true);
+                  syncProgress(target);
+                },
+                onStateChange: ({ data, target }) => {
+                  if (disposed) return;
+                  playerRef.current = target;
+                  setFrameLoaded(true);
 
-                if (data === 1) {
-                  if (!startedRef.current) {
-                    startedRef.current = true;
-                    onPlayingRef.current?.();
+                  if (data === 1) {
+                    if (!startedRef.current) {
+                      startedRef.current = true;
+                      onPlayingRef.current?.();
+                    }
+                    syncProgress(target);
+                    startPolling(target);
+                  } else if (data === 2 || data === 3) {
+                    if (pollTimer !== null) {
+                      window.clearInterval(pollTimer);
+                      pollTimer = null;
+                    }
+                    syncProgress(target);
+                  } else if (data === 0) {
+                    if (pollTimer !== null) {
+                      window.clearInterval(pollTimer);
+                      pollTimer = null;
+                    }
+                    onProgressRef.current?.(1);
                   }
-                  syncProgress(target);
-                  startPolling(target);
-                } else if (data === 2 || data === 3) {
-                  if (pollTimer !== null) {
-                    window.clearInterval(pollTimer);
-                    pollTimer = null;
+                },
+                onError: (evt) => {
+                  if (disposed) return;
+                  const code = evt?.data;
+                  if (typeof code === 'number') {
+                    setHostMode((prev) => {
+                      if (prev === 'primary' && !isLive && code !== 100) return 'nocookie-fallback';
+                      return 'blocked';
+                    });
                   }
-                  syncProgress(target);
-                } else if (data === 0) {
-                  if (pollTimer !== null) {
-                    window.clearInterval(pollTimer);
-                    pollTimer = null;
-                  }
-                  onProgressRef.current?.(1);
-                }
+                },
               },
-              onError: (evt) => {
-                if (disposed) return;
-                const code = evt?.data;
-                if (typeof code === 'number') {
-                  setHostMode((prev) => {
-                    if (prev === 'primary' && !isLive && code !== 100) return 'nocookie-fallback';
-                    return 'blocked';
-                  });
-                }
-              },
-            },
-          });
-          playerRef.current = instance;
-        } catch {
+            });
+            playerRef.current = instance;
+          } catch {
+            playerBindingStarted = false;
+          }
+        })
+        .catch(() => {
           playerBindingStarted = false;
-        }
-      });
+        });
     };
 
     iframe.addEventListener('load', () => {
       if (disposed) return;
+      if (bindFallbackTimer !== null) {
+        window.clearTimeout(bindFallbackTimer);
+        bindFallbackTimer = null;
+      }
       setFrameLoaded(true);
       attachYtPlayer();
     });
     iframe.addEventListener('error', () => {
       if (disposed) return;
+      if (bindFallbackTimer !== null) {
+        window.clearTimeout(bindFallbackTimer);
+        bindFallbackTimer = null;
+      }
       setHostMode((prev) => (prev === 'primary' && !isLive ? 'nocookie-fallback' : 'blocked'));
     });
 
-    attachYtPlayer();
+    // Fallback bind in case an embedded WebView delays or suppresses the iframe load event
+    bindFallbackTimer = window.setTimeout(() => {
+      bindFallbackTimer = null;
+      if (!disposed) attachYtPlayer();
+    }, 2200);
 
     return () => {
       disposed = true;
       if (pollTimer !== null) window.clearInterval(pollTimer);
       if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+      if (bindFallbackTimer !== null) window.clearTimeout(bindFallbackTimer);
       const prevPlayer = playerRef.current;
       playerRef.current = null;
       iframeRef.current = null;
@@ -2730,11 +2777,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                     ) : selected.kind === 'link' && safeSelectedUrl ? (
                       <div className="relative aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] overflow-hidden bg-black">
                         <iframe
-                          src={
-                            /youtube(?:-nocookie)?\.com\/embed\//i.test(safeSelectedUrl)
-                              ? `${safeSelectedUrl.replace('www.youtube-nocookie.com', 'www.youtube.com')}${safeSelectedUrl.includes('?') ? '&' : '?'}autoplay=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
-                              : safeSelectedUrl
-                          }
+                          src={buildVideoEmbedSrc(safeSelectedUrl)}
                           title={selected.title}
                           scrolling="no"
                           referrerPolicy="strict-origin-when-cross-origin"
@@ -2898,16 +2941,15 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
     return null;
   }
 
-  const isDirectVideo = video.kind === 'video' && Boolean(video.url);
-  const isEmbedUrl = video.kind === 'link' && Boolean(video.url);
+  const safeVideoUrl = video.url ? sanitizeSafeUrl(video.url) : null;
+  const isDirectVideo = video.kind === 'video' && Boolean(safeVideoUrl);
+  const isEmbedUrl = video.kind === 'link' && Boolean(safeVideoUrl);
   const externalHref = video.youtubeId
     ? video.isLive
       ? `https://www.youtube.com/live/${video.youtubeId}`
       : `https://www.youtube.com/watch?v=${video.youtubeId}`
-    : video.url || '';
-  const embedIframeSrc = isEmbedUrl && video.url
-    ? `${video.url.replace('www.youtube-nocookie.com', 'www.youtube.com')}${video.url.includes('?') ? '&' : '?'}autoplay=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
-    : '';
+    : safeVideoUrl || '';
+  const embedIframeSrc = isEmbedUrl && safeVideoUrl ? buildVideoEmbedSrc(safeVideoUrl) : '';
 
   return createPortal(
     <motion.div
@@ -3000,9 +3042,9 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                   {SAFETY_BLOCK_MESSAGE}
                 </p>
               </div>
-            ) : isDirectVideo && video.url ? (
+            ) : isDirectVideo && safeVideoUrl ? (
               <DirectVideoStage
-                src={video.url}
+                src={safeVideoUrl}
                 poster={resolveThumbSrc(video)}
                 stageRef={stageRef}
                 onProgress={handleProgress}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, Bell, X } from 'lucide-react';
 
 interface NotificationsPageProps {
   onClose: () => void;
@@ -31,7 +31,19 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onClose })
 
     <main
       aria-label="Notifications"
-      className="flex-1 overflow-y-auto bg-[#f2f3f5] dark:bg-[#141414]"
-    />
+      className="flex flex-1 items-center justify-center overflow-y-auto bg-[#f2f3f5] px-4 py-10 dark:bg-[#141414]"
+    >
+      <div className="flex max-w-xs flex-col items-center gap-2.5 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-black/10 bg-white text-neutral-500 shadow-xs dark:border-white/10 dark:bg-[#1e1e20] dark:text-neutral-400">
+          <Bell className="h-5 w-5" aria-hidden="true" />
+        </div>
+        <p className="font-display text-sm font-bold text-neutral-900 dark:text-white">
+          No notifications yet
+        </p>
+        <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+          New updates and alerts will appear here.
+        </p>
+      </div>
+    </main>
   </div>
 );

@@ -640,7 +640,7 @@ async function commitCloudWrites(writes: CloudWriteEntry[]): Promise<void> {
   if (writes.length === 0) return;
   const token = getAdminSessionToken();
   if (!token) {
-    throw new CloudSyncError('Admin session expired. Unlock Admin Panel with password again.', 401);
+    throw new CloudSyncError('Cloud sync session unavailable. Changes are saved locally.', 401);
   }
   const CHUNK_SIZE = 350;
   for (let i = 0; i < writes.length; i += CHUNK_SIZE) {

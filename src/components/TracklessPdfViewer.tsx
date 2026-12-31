@@ -18,6 +18,8 @@ export const TracklessPdfViewer: React.FC<TracklessPdfViewerProps> = ({
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const titleRef = useRef(title);
+  titleRef.current = title;
   const [status, setStatus] = useState<'loading' | 'ready' | 'fallback'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState(0);
@@ -84,6 +86,9 @@ export const TracklessPdfViewer: React.FC<TracklessPdfViewerProps> = ({
             // ignore
           }
           const res = await fetch(src);
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
           const bytes = new Uint8Array(await res.arrayBuffer());
           task = pdfjsLib.getDocument({
             data: bytes,
@@ -141,7 +146,7 @@ export const TracklessPdfViewer: React.FC<TracklessPdfViewerProps> = ({
             canvas.style.width = '100%';
             canvas.style.height = 'auto';
             canvas.style.display = 'block';
-            canvas.setAttribute('aria-label', `${title} page ${pageNum}`);
+            canvas.setAttribute('aria-label', `${titleRef.current} page ${pageNum}`);
             canvas.className = 'bg-white';
 
             const ctx = canvas.getContext('2d', { alpha: false });
@@ -244,7 +249,7 @@ export const TracklessPdfViewer: React.FC<TracklessPdfViewerProps> = ({
       void loadingTask?.destroy?.();
       void pdfDoc?.destroy?.();
     };
-  }, [src, title]);
+  }, [src]);
 
   if (status === 'fallback') {
     const isSafePdfUrl = /^(blob:|https?:\/\/)/i.test(src.trim());
