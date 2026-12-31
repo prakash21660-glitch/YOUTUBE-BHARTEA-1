@@ -25,7 +25,7 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   });
   if (!resp.ok || !isJsonResponse(resp)) {
     throw new Error(
-      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy on Cloudflare.'
     );
   }
   return (await resp.json()) as AdminStatusResponse;
@@ -41,7 +41,7 @@ export async function setupAdminPassword(
   });
   if (!isJsonResponse(resp)) {
     throw new Error(
-      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy on Cloudflare.'
     );
   }
   const data = (await resp.json().catch(() => ({}))) as {
@@ -66,7 +66,7 @@ export async function unlockAdminWithPassword(
   });
   if (!isJsonResponse(resp)) {
     throw new Error(
-      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy on Cloudflare.'
     );
   }
   const data = (await resp.json().catch(() => ({}))) as {
