@@ -3032,10 +3032,15 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                     </motion.div>
                   </AnimatePresence>
 
-                  {/* Interactive multi-color timeline & always-usable YouTube controls/settings bar below video */}
+                  {/* Interactive multi-color timeline & YouTube controls/settings bar below video — hides cleanly on blank-screen tap */}
                   {((selected.kind === 'youtube' && selected.youtubeId) ||
                     (selected.kind === 'video' && activeMediaSrc)) && (
-                    <div className="w-full shrink-0">
+                    <div
+                      aria-hidden={isAnimChromeHidden}
+                      className={`w-full shrink-0 transition-opacity duration-200 ${
+                        isAnimChromeHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
+                      }`}
+                    >
                       <InteractiveSpectrumTimeline
                         fillRef={timelineFillRef}
                         thumbRef={timelineThumbRef}
@@ -3045,6 +3050,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                         <YouTubeControlBar
                           state={ytState}
                           isLive={Boolean(selected.isLive)}
+                          chromeHidden={isAnimChromeHidden}
                           youtubeUrl={
                             selected.isLive
                               ? `https://www.youtube.com/live/${selected.youtubeId}`
@@ -3292,7 +3298,12 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
           </div>
 
           {!isDirectVideo && !isEmbedUrl && video.youtubeId && (
-            <div className="w-full shrink-0">
+            <div
+              aria-hidden={isChromeHidden}
+              className={`w-full shrink-0 transition-opacity duration-200 ${
+                isChromeHidden ? 'pointer-events-none opacity-0' : 'opacity-100'
+              }`}
+            >
               {!isLiveActive && (
                 <InteractiveSpectrumTimeline
                   fillRef={timelineFillRef}
@@ -3303,6 +3314,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
               <YouTubeControlBar
                 state={ytState}
                 isLive={isLiveActive}
+                chromeHidden={isChromeHidden}
                 youtubeUrl={
                   isLiveActive
                     ? `https://www.youtube.com/live/${video.youtubeId}`

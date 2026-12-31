@@ -135,6 +135,7 @@ interface YouTubeControlBarProps {
   onToggleLoop: () => void;
   onToggleCaptions: () => void;
   onToggleFullscreen: () => void;
+  chromeHidden?: boolean;
 }
 
 type SettingsView = 'main' | 'quality' | 'speed';
@@ -151,9 +152,16 @@ export const YouTubeControlBar: React.FC<YouTubeControlBarProps> = ({
   onToggleLoop,
   onToggleCaptions,
   onToggleFullscreen,
+  chromeHidden = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuView, setMenuView] = useState<SettingsView>('main');
+
+  useEffect(() => {
+    if (chromeHidden) {
+      setMenuOpen(false);
+    }
+  }, [chromeHidden]);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuPortalRef = useRef<HTMLDivElement>(null);
