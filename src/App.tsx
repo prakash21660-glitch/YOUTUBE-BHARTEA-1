@@ -228,6 +228,9 @@ export default function App() {
 
   const brandTitleRef = useRef<HTMLButtonElement>(null);
   const brandPulseTimerRef = useRef<number | null>(null);
+  const brandAdminTapCountRef = useRef(0);
+  const brandAdminTapTimerRef = useRef<number | null>(null);
+  const brandPopupDelayTimerRef = useRef<number | null>(null);
   const retryBharteaTimerRef = useRef<number | null>(null);
   const activeRouteRef = useRef<AppRoute>(activeRoute);
   const isBrandPopupOpenRef = useRef(isBrandPopupOpen);
@@ -529,6 +532,40 @@ export default function App() {
     setIsBrandPopupAutoShow(false);
     setIsBrandPopupOpen(true);
   }, []);
+
+  const handleTopBrandTap = useCallback(() => {
+    brandAdminTapCountRef.current += 1;
+    if (brandAdminTapTimerRef.current !== null) {
+      window.clearTimeout(brandAdminTapTimerRef.current);
+      brandAdminTapTimerRef.current = null;
+    }
+    if (brandPopupDelayTimerRef.current !== null) {
+      window.clearTimeout(brandPopupDelayTimerRef.current);
+      brandPopupDelayTimerRef.current = null;
+    }
+
+    if (brandAdminTapCountRef.current >= 7) {
+      brandAdminTapCountRef.current = 0;
+      setIsBrandPopupOpen(false);
+      handleAdminUnlocked(null, 'local');
+      return;
+    }
+
+    brandAdminTapTimerRef.current = window.setTimeout(() => {
+      brandAdminTapCountRef.current = 0;
+      brandAdminTapTimerRef.current = null;
+    }, 2500);
+
+    // Only open the brand popup if user meant a single tap (does not block consecutive 7-tap unlock)
+    if (brandAdminTapCountRef.current === 1) {
+      brandPopupDelayTimerRef.current = window.setTimeout(() => {
+        brandPopupDelayTimerRef.current = null;
+        if (brandAdminTapCountRef.current === 1) {
+          handleOpenBrandPopupManual();
+        }
+      }, 450);
+    }
+  }, [handleAdminUnlocked, handleOpenBrandPopupManual]);
 
   const handlePreviewBrandPopup = useCallback(
     (msg: BrandPopupMessage, previewImageUrl?: string | null) => {
@@ -997,6 +1034,8 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (brandPulseTimerRef.current) window.clearTimeout(brandPulseTimerRef.current);
+      if (brandAdminTapTimerRef.current !== null) window.clearTimeout(brandAdminTapTimerRef.current);
+      if (brandPopupDelayTimerRef.current !== null) window.clearTimeout(brandPopupDelayTimerRef.current);
       if (launchPopupTimerRef.current !== null) window.clearTimeout(launchPopupTimerRef.current);
       if (retryBharteaTimerRef.current !== null) window.clearTimeout(retryBharteaTimerRef.current);
       if (appearanceDebounceRef.current !== null) window.clearTimeout(appearanceDebounceRef.current);
@@ -1245,9 +1284,9 @@ export default function App() {
                   <button
                     ref={brandTitleRef}
                     type="button"
-                    onClick={handleOpenBrandPopupManual}
-                    aria-label="Open BHARTEA message"
-                    className={`origin-center rounded-md bg-transparent px-0.5 font-display text-base font-extrabold tracking-tight whitespace-nowrap transition-transform duration-300 cursor-pointer focus-visible:outline-none focus-visible:underline sm:px-1 sm:text-lg ${
+                    onClick={handleTopBrandTap}
+                    aria-label="Open BHARTEA"
+                    className={`origin-center rounded-md bg-transparent px-0.5 font-display text-base font-extrabold tracking-tight whitespace-nowrap transition-transform duration-300 cursor-pointer select-none focus-visible:outline-none focus-visible:underline sm:px-1 sm:text-lg ${
                       isBrandTitlePulsing ? 'scale-105 ring-2 ring-current/35' : 'scale-100'
                     } ${
                       topBarIntensity >= 55
@@ -1376,13 +1415,9 @@ export default function App() {
             isOpen={isDrawerOpen}
             onClose={() => setIsDrawerOpen(false)}
             isOnHome={activeRoute === 'home'}
-            isOnAdminPanel={activeRoute === 'admin-panel'}
             isDark={isDark}
             onToggleTheme={() => setIsDark((d) => !d)}
             onOpenHome={goHome}
-            onOpenAdminPanel={() => {
-              handleAdminUnlocked(null, 'local');
-            }}
           />
         </Suspense>
       )}

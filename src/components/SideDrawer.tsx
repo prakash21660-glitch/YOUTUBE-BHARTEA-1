@@ -1,8 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import {
   Home,
   Moon,
-  Shield,
   Sun,
   X,
 } from 'lucide-react';
@@ -14,39 +13,19 @@ interface SideDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   isOnHome: boolean;
-  isOnAdminPanel: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   onOpenHome: () => void;
-  onOpenAdminPanel: () => void;
 }
 
 export const SideDrawer: React.FC<SideDrawerProps> = ({
   isOpen,
   onClose,
   isOnHome,
-  isOnAdminPanel,
   isDark,
   onToggleTheme,
   onOpenHome,
-  onOpenAdminPanel,
 }) => {
-  const adminTapCountRef = useRef(0);
-  const adminTapTimerRef = useRef<number | null>(null);
-
-  const resetAdminTaps = () => {
-    adminTapCountRef.current = 0;
-    if (adminTapTimerRef.current !== null) {
-      window.clearTimeout(adminTapTimerRef.current);
-      adminTapTimerRef.current = null;
-    }
-  };
-
-  // Reset tap counter whenever drawer closes
-  useEffect(() => {
-    if (!isOpen) resetAdminTaps();
-  }, [isOpen]);
-
   // Close cleanly on Escape
   useEffect(() => {
     if (!isOpen) return;
@@ -57,36 +36,9 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  useEffect(() => {
-    return () => resetAdminTaps();
-  }, []);
-
   const handleSelect = (action: () => void) => {
-    resetAdminTaps();
     onClose();
     action();
-  };
-
-  const handleAdminPanelTap = () => {
-    if (isOnAdminPanel) {
-      resetAdminTaps();
-      onClose();
-      return;
-    }
-    adminTapCountRef.current += 1;
-    if (adminTapTimerRef.current !== null) {
-      window.clearTimeout(adminTapTimerRef.current);
-    }
-    if (adminTapCountRef.current >= 5) {
-      resetAdminTaps();
-      onClose();
-      onOpenAdminPanel();
-      return;
-    }
-    adminTapTimerRef.current = window.setTimeout(() => {
-      adminTapCountRef.current = 0;
-      adminTapTimerRef.current = null;
-    }, 2500);
   };
 
   return (
@@ -155,19 +107,6 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({
             >
               <Home className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
               <span className="flex-1 truncate">Home</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleAdminPanelTap}
-              className={`flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold transition-colors cursor-pointer select-none ${
-                isOnAdminPanel
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-neutral-800 hover:bg-black/[0.05] dark:text-neutral-100 dark:hover:bg-white/[0.08]'
-              }`}
-            >
-              <Shield className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-              <span className="flex-1 truncate">Admin Panel</span>
             </button>
           </div>
 
