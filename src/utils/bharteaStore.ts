@@ -610,7 +610,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
         type: 'youtube-live-channel',
         channelId: channelParam,
         canonicalUrl: `https://www.youtube.com/channel/${channelParam}/live`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${channelParam}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+        embedUrl: `https://www.youtube.com/embed/live_stream?channel=${channelParam}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
       };
     }
 
@@ -623,7 +623,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
           type: 'youtube-live-channel',
           channelId: chId,
           canonicalUrl: `https://www.youtube.com/channel/${chId}/live`,
-          embedUrl: `https://www.youtube-nocookie.com/embed/live_stream?channel=${chId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+          embedUrl: `https://www.youtube.com/embed/live_stream?channel=${chId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
         };
       }
     }
@@ -668,7 +668,7 @@ export function parseVideoLink(input: string): ParsedVideoLink | null {
         type: 'youtube-playlist',
         playlistId: listId,
         canonicalUrl: `https://www.youtube.com/playlist?list=${listId}`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/videoseries?list=${listId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
+        embedUrl: `https://www.youtube.com/embed/videoseries?list=${listId}&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`,
       };
     }
   }

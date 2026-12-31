@@ -91,19 +91,33 @@ interface YouTubePlayerInstance {
   getDuration: () => number;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getPlayerState: () => number;
+  playVideo?: () => void;
+  pauseVideo?: () => void;
+  mute?: () => void;
+  unMute?: () => void;
+  isMuted?: () => boolean;
+  setVolume?: (volume: number) => void;
+  setPlaybackRate?: (suggestedRate: number) => void;
+  getPlaybackRate?: () => number;
+  setPlaybackQuality?: (suggestedQuality: string) => void;
+  setPlaybackQualityRange?: (min: string, max: string) => void;
+  loadModule?: (module: string) => void;
+  unloadModule?: (module: string) => void;
+  setOption?: (module: string, option: string, value: unknown) => void;
   destroy: () => void;
 }
 
 interface YouTubePlayerOptions {
   host?: string;
-  videoId: string;
+  videoId?: string;
   width?: string | number;
   height?: string | number;
   playerVars?: Record<string, string | number | undefined>;
   events?: {
     onReady?: (event: { target: YouTubePlayerInstance }) => void;
     onStateChange?: (event: { data: number; target: YouTubePlayerInstance }) => void;
-    onError?: () => void;
+    onPlaybackRateChange?: (event: { data: number; target: YouTubePlayerInstance }) => void;
+    onError?: (event: { data?: number; target: YouTubePlayerInstance }) => void;
   };
 }
 
@@ -606,15 +620,16 @@ const InteractiveSpectrumTimeline: React.FC<{
 };
 
 /**
- * YouTube video & live stream player backed by the official IFrame API.
- * Uses youtube.com directly for live streams (so live DVR & premieres never break)
- * and automatically retries with a standard youtube.com/embed iframe if nocookie fails.
+ * YouTube video & live stream player backed by standard youtube.com embed + official
+ * free YouTube IFrame JS API (no API key). Opens ready-to-play without forced autoplay
+ * in VIDEO mode and leaves every native YouTube icon + control bar 100% clickable.
  */
 const YouTubeVideoStage: React.FC<{
   youtubeId: string;
   title: string;
   thumbnailUrl?: string;
   isLive?: boolean;
+  autoPlay?: boolean;
   stageRef?: React.MutableRefObject<AnimStageHandle | null>;
   onProgress?: (fraction: number) => void;
   onLiveChange?: (isLive: boolean) => void;
@@ -625,6 +640,7 @@ const YouTubeVideoStage: React.FC<{
   title,
   thumbnailUrl,
   isLive = false,
+  autoPlay = false,
   stageRef,
   onProgress,
   onLiveChange,
@@ -632,7 +648,9 @@ const YouTubeVideoStage: React.FC<{
   onStateChange,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const playerSlotRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playerRef = useRef<YouTubePlayerInstance | null>(null);
   const onProgressRef = useRef(onProgress);
   const onLiveChangeRef = useRef(onLiveChange);
   const onPlayingRef = useRef(onPlaying);
@@ -647,8 +665,20 @@ const YouTubeVideoStage: React.FC<{
   const loopRef = useRef(false);
   const captionsRef = useRef(false);
   const isFullscreenRef = useRef(false);
-  const [hostMode, setHostMode] = useState<'primary' | 'yt-fallback' | 'blocked'>('primary');
+
+  const [hostMode, setHostMode] = useState<'primary' | 'nocookie-fallback' | 'blocked'>('primary');
   const [frameLoaded, setFrameLoaded] = useState(false);
+  const [reloadConfig, setReloadConfig] = useState<{
+    nonce: number;
+    startSec: number;
+    autoPlay: boolean;
+    quality: YouTubeQualityCode;
+  }>(() => ({
+    nonce: 0,
+    startSec: 0,
+    autoPlay,
+    quality: loadPreferredVideoQuality(),
+  }));
 
   onProgressRef.current = onProgress;
   onLiveChangeRef.current = onLiveChange;
@@ -686,66 +716,32 @@ const YouTubeVideoStage: React.FC<{
     [youtubeId, title, thumbnailUrl, isLive]
   );
 
-  // Instant frame-1 embed URL starting at 360p (medium) by default to save student mobile data
-  const embedHost =
-    isLive || hostMode === 'yt-fallback'
-      ? 'https://www.youtube.com'
-      : 'https://www.youtube-nocookie.com';
-  const embedSrc = useMemo(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const params = new URLSearchParams({
-      autoplay: '1',
-      mute: '0',
-      playsinline: '1',
-      rel: '0',
-      modestbranding: '1',
-      iv_load_policy: '3',
-      fs: '1',
-      controls: '1',
-      enablejsapi: '1',
-      origin,
-    });
-    const prefQ = loadPreferredVideoQuality();
-    if (prefQ !== 'default') {
-      params.set('vq', prefQ);
-    }
-    return `${embedHost}/embed/${youtubeId}?${params.toString()}`;
-  }, [embedHost, youtubeId]);
+  const sendCommand = useCallback(
+    (func: string, args: unknown[] = []) => {
+      const p = playerRef.current as Record<string, unknown> | null;
+      if (p && typeof p[func] === 'function') {
+        try {
+          (p[func] as (...a: unknown[]) => unknown)(...args);
+          return;
+        } catch {
+          // fall through to postMessage
+        }
+      }
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      try {
+        win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+      } catch {
+        // ignore cross-origin postMessage errors
+      }
+    },
+    []
+  );
 
-  const sendPlayerCommand = useCallback((func: string, args: unknown[] = []) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
-    } catch {
-      // ignore cross-origin postMessage errors
-    }
-  }, []);
-
-  const applyPreferredQualityAndSpeed = useCallback(() => {
-    const q = qualityRef.current;
-    if (q !== 'default') {
-      sendPlayerCommand('setPlaybackQualityRange', [q, q]);
-      sendPlayerCommand('setPlaybackQuality', [q]);
-    }
-    sendPlayerCommand('setPlaybackRate', [speedRef.current]);
-  }, [sendPlayerCommand]);
-
-  const announceListening = useCallback(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(JSON.stringify({ event: 'listening', id: youtubeId, channel: 'widget' }), '*');
-      sendPlayerCommand('unMute');
-      sendPlayerCommand('setVolume', [100]);
-      applyPreferredQualityAndSpeed();
-      sendPlayerCommand('playVideo');
-    } catch {
-      // ignore
-    }
-  }, [youtubeId, sendPlayerCommand, applyPreferredQualityAndSpeed]);
-
+  // Reset cleanly when switching to a different video
   useEffect(() => {
+    const prefQ = loadPreferredVideoQuality();
+    const prefSpeed = loadPreferredVideoSpeed();
     setHostMode('primary');
     setFrameLoaded(false);
     durationRef.current = 0;
@@ -754,10 +750,242 @@ const YouTubeVideoStage: React.FC<{
     isPlayingRef.current = false;
     isMutedRef.current = false;
     captionsRef.current = false;
-    qualityRef.current = loadPreferredVideoQuality();
-    speedRef.current = loadPreferredVideoSpeed();
+    qualityRef.current = prefQ;
+    speedRef.current = prefSpeed;
+    setReloadConfig({
+      nonce: 0,
+      startSec: 0,
+      autoPlay,
+      quality: prefQ,
+    });
     emitState();
-  }, [youtubeId, isLive, emitState]);
+  }, [youtubeId, isLive, autoPlay, emitState]);
+
+  // Mount iframe directly inside a React-isolated container & bind free official YT.Player API
+  useEffect(() => {
+    if (hostMode === 'blocked') return;
+    const slot = playerSlotRef.current;
+    if (!slot) return;
+
+    let disposed = false;
+    let playerBindingStarted = false;
+    let pollTimer: number | null = null;
+    let fadeTimer: number | null = null;
+
+    const embedHost =
+      hostMode === 'nocookie-fallback' && !isLive
+        ? 'https://www.youtube-nocookie.com'
+        : 'https://www.youtube.com';
+
+    const params = new URLSearchParams({
+      autoplay: reloadConfig.autoPlay ? '1' : '0',
+      playsinline: '1',
+      rel: '0',
+      iv_load_policy: '3',
+      fs: '1',
+      controls: '1',
+      enablejsapi: '1',
+    });
+
+    if (typeof window !== 'undefined' && /^https?:/i.test(window.location.origin)) {
+      params.set('origin', window.location.origin);
+    }
+    if (reloadConfig.quality !== 'default') {
+      params.set('vq', reloadConfig.quality);
+    }
+    if (reloadConfig.startSec > 0 && !isLive) {
+      params.set('start', String(Math.floor(reloadConfig.startSec)));
+    }
+
+    const src = `${embedHost}/embed/${youtubeId}?${params.toString()}`;
+
+    slot.innerHTML = '';
+    const iframe = document.createElement('iframe');
+    iframe.id = `bhartea-yt-${youtubeId}-${reloadConfig.nonce}-${Date.now()}`;
+    iframe.src = src;
+    iframe.title = title;
+    iframe.setAttribute('scrolling', 'no');
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.allow =
+      'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';
+    iframe.allowFullscreen = true;
+    iframe.className = 'h-full w-full border-0 bg-black';
+    slot.appendChild(iframe);
+    iframeRef.current = iframe;
+
+    // Never leave the poster overlay up longer than 750ms
+    fadeTimer = window.setTimeout(() => {
+      if (!disposed) setFrameLoaded(true);
+    }, 750);
+
+    const syncFromPlayer = (p: YouTubePlayerInstance | null) => {
+      if (!p || disposed) return;
+      try {
+        const dur = p.getDuration();
+        const cur = p.getCurrentTime();
+        const st = p.getPlayerState();
+        const muted = typeof p.isMuted === 'function' ? p.isMuted() : isMutedRef.current;
+
+        if (typeof dur === 'number') {
+          if (dur === 0 && st === 1) {
+            onLiveChangeRef.current?.(true);
+          } else if (Number.isFinite(dur) && dur > 0) {
+            durationRef.current = dur;
+          }
+        }
+        if (typeof cur === 'number' && Number.isFinite(cur)) {
+          currentTimeRef.current = cur;
+          if (durationRef.current > 0) {
+            onProgressRef.current?.(Math.min(1, Math.max(0, cur / durationRef.current)));
+          }
+        }
+        isMutedRef.current = muted;
+        isPlayingRef.current = st === 1 || st === 3;
+        emitState();
+      } catch {
+        // ignore transient player read errors
+      }
+    };
+
+    const startPolling = (p: YouTubePlayerInstance) => {
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      pollTimer = window.setInterval(() => syncFromPlayer(p), 300);
+    };
+
+    const attachYtPlayer = () => {
+      if (disposed || playerBindingStarted || playerRef.current) return;
+      playerBindingStarted = true;
+      void loadYouTubeIframeApi().then((YT) => {
+        if (disposed || !YT || iframeRef.current !== iframe) {
+          playerBindingStarted = false;
+          return;
+        }
+        try {
+          const instance = new YT.Player(iframe, {
+            events: {
+              onReady: ({ target }) => {
+                if (disposed) return;
+                playerRef.current = target;
+                setFrameLoaded(true);
+                try {
+                  if (speedRef.current !== 1 && typeof target.setPlaybackRate === 'function') {
+                    target.setPlaybackRate(speedRef.current);
+                  }
+                  if (
+                    qualityRef.current !== 'default' &&
+                    typeof target.setPlaybackQualityRange === 'function'
+                  ) {
+                    target.setPlaybackQualityRange(qualityRef.current, qualityRef.current);
+                  }
+                } catch {
+                  // ignore unsupported methods
+                }
+                syncFromPlayer(target);
+              },
+              onStateChange: ({ data, target }) => {
+                if (disposed) return;
+                playerRef.current = target;
+                setFrameLoaded(true);
+
+                if (data === 1 || data === 3) {
+                  if (data === 1) {
+                    isPlayingRef.current = true;
+                    if (!startedRef.current) {
+                      startedRef.current = true;
+                      onPlayingRef.current?.();
+                    }
+                    try {
+                      if (speedRef.current !== 1 && typeof target.setPlaybackRate === 'function') {
+                        target.setPlaybackRate(speedRef.current);
+                      }
+                    } catch {
+                      // ignore
+                    }
+                    startPolling(target);
+                  }
+                  syncFromPlayer(target);
+                } else if (data === 2) {
+                  isPlayingRef.current = false;
+                  if (pollTimer !== null) {
+                    window.clearInterval(pollTimer);
+                    pollTimer = null;
+                  }
+                  syncFromPlayer(target);
+                } else if (data === 0) {
+                  if (pollTimer !== null) {
+                    window.clearInterval(pollTimer);
+                    pollTimer = null;
+                  }
+                  if (loopRef.current && !isLive) {
+                    currentTimeRef.current = 0;
+                    target.seekTo(0, true);
+                    target.playVideo?.();
+                    onProgressRef.current?.(0);
+                  } else {
+                    isPlayingRef.current = false;
+                    onProgressRef.current?.(1);
+                    emitState();
+                  }
+                }
+              },
+              onPlaybackRateChange: ({ data }) => {
+                if (disposed) return;
+                if (typeof data === 'number' && Number.isFinite(data)) {
+                  speedRef.current = data;
+                  savePreferredVideoSpeed(data);
+                  emitState();
+                }
+              },
+              onError: (evt) => {
+                if (disposed) return;
+                const code = evt?.data;
+                // Only fall back on real embed/network errors (2, 5, 100, 101, 150, 153)
+                if (typeof code === 'number') {
+                  setHostMode((prev) => {
+                    if (prev === 'primary' && !isLive && code !== 100) return 'nocookie-fallback';
+                    return 'blocked';
+                  });
+                }
+              },
+            },
+          });
+          playerRef.current = instance;
+        } catch {
+          playerBindingStarted = false;
+        }
+      });
+    };
+
+    iframe.addEventListener('load', () => {
+      if (disposed) return;
+      setFrameLoaded(true);
+      attachYtPlayer();
+    });
+    iframe.addEventListener('error', () => {
+      if (disposed) return;
+      setHostMode((prev) => (prev === 'primary' && !isLive ? 'nocookie-fallback' : 'blocked'));
+    });
+
+    // Attach once immediately in case iframe load finishes before listener or API is already ready
+    attachYtPlayer();
+
+    return () => {
+      disposed = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+      const prevPlayer = playerRef.current;
+      playerRef.current = null;
+      iframeRef.current = null;
+      if (prevPlayer) {
+        try {
+          prevPlayer.destroy();
+        } catch {
+          // ignore cleanup error
+        }
+      }
+      slot.innerHTML = '';
+    };
+  }, [youtubeId, title, isLive, hostMode, reloadConfig, emitState]);
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -783,44 +1011,60 @@ const YouTubeVideoStage: React.FC<{
     if (stageRef) {
       stageRef.current = {
         seekTo: (fraction: number) => {
-          const dur = durationRef.current;
+          const dur = durationRef.current || playerRef.current?.getDuration() || 0;
           if (Number.isFinite(dur) && dur > 0) {
+            durationRef.current = dur;
             const clamped = Math.min(1, Math.max(0, fraction));
             const nextSec = clamped * dur;
             currentTimeRef.current = nextSec;
-            sendPlayerCommand('seekTo', [nextSec, true]);
+            sendCommand('seekTo', [nextSec, true]);
             onProgressRef.current?.(clamped);
             emitState();
           }
         },
         togglePlay: () => {
-          if (isPlayingRef.current) {
-            sendPlayerCommand('pauseVideo');
+          const p = playerRef.current;
+          const currentlyPlaying =
+            p && typeof p.getPlayerState === 'function'
+              ? p.getPlayerState() === 1
+              : isPlayingRef.current;
+          if (currentlyPlaying) {
+            sendCommand('pauseVideo');
             isPlayingRef.current = false;
           } else {
-            sendPlayerCommand('playVideo');
+            sendCommand('playVideo');
             isPlayingRef.current = true;
           }
           emitState();
         },
         seekBy: (deltaSeconds: number) => {
-          const dur = durationRef.current;
-          const rawNext = Math.max(0, currentTimeRef.current + deltaSeconds);
+          const p = playerRef.current;
+          const cur =
+            p && typeof p.getCurrentTime === 'function'
+              ? p.getCurrentTime()
+              : currentTimeRef.current;
+          const dur =
+            p && typeof p.getDuration === 'function' ? p.getDuration() : durationRef.current;
+          if (Number.isFinite(dur) && dur > 0) durationRef.current = dur;
+          const rawNext = Math.max(0, (Number.isFinite(cur) ? cur : 0) + deltaSeconds);
           const nextSec = dur > 0 ? Math.min(dur, rawNext) : rawNext;
           currentTimeRef.current = nextSec;
-          sendPlayerCommand('seekTo', [nextSec, true]);
+          sendCommand('seekTo', [nextSec, true]);
           if (dur > 0) {
             onProgressRef.current?.(Math.min(1, Math.max(0, nextSec / dur)));
           }
           emitState();
         },
         toggleMute: () => {
-          if (isMutedRef.current) {
-            sendPlayerCommand('unMute');
-            sendPlayerCommand('setVolume', [100]);
+          const p = playerRef.current;
+          const mutedNow =
+            p && typeof p.isMuted === 'function' ? p.isMuted() : isMutedRef.current;
+          if (mutedNow) {
+            sendCommand('unMute');
+            sendCommand('setVolume', [100]);
             isMutedRef.current = false;
           } else {
-            sendPlayerCommand('mute');
+            sendCommand('mute');
             isMutedRef.current = true;
           }
           emitState();
@@ -829,27 +1073,28 @@ const YouTubeVideoStage: React.FC<{
           qualityRef.current = quality;
           savePreferredVideoQuality(quality);
           if (quality !== 'default') {
-            sendPlayerCommand('setPlaybackQualityRange', [quality, quality]);
-            sendPlayerCommand('setPlaybackQuality', [quality]);
+            sendCommand('setPlaybackQualityRange', [quality, quality]);
+            sendCommand('setPlaybackQuality', [quality]);
           } else {
-            sendPlayerCommand('setPlaybackQuality', ['default']);
+            sendCommand('setPlaybackQuality', ['default']);
           }
-          if (!isLive) {
-            const resumeSec = Math.max(0, currentTimeRef.current);
-            sendPlayerCommand('loadVideoById', [
-              {
-                videoId: youtubeId,
-                startSeconds: resumeSec,
-                suggestedQuality: quality,
-              },
-            ]);
-          }
+          const resumeSec =
+            playerRef.current && typeof playerRef.current.getCurrentTime === 'function'
+              ? playerRef.current.getCurrentTime()
+              : currentTimeRef.current;
+          const wasPlaying = isPlayingRef.current;
+          setReloadConfig((prev) => ({
+            nonce: prev.nonce + 1,
+            startSec: Number.isFinite(resumeSec) ? resumeSec : 0,
+            autoPlay: wasPlaying,
+            quality,
+          }));
           emitState();
         },
         setSpeed: (speed: number) => {
           speedRef.current = speed;
           savePreferredVideoSpeed(speed);
-          sendPlayerCommand('setPlaybackRate', [speed]);
+          sendCommand('setPlaybackRate', [speed]);
           emitState();
         },
         toggleLoop: () => {
@@ -860,10 +1105,10 @@ const YouTubeVideoStage: React.FC<{
           const next = !captionsRef.current;
           captionsRef.current = next;
           if (next) {
-            sendPlayerCommand('loadModule', ['captions']);
-            sendPlayerCommand('setOption', ['captions', 'track', {}]);
+            sendCommand('loadModule', ['captions']);
+            sendCommand('setOption', ['captions', 'track', {}]);
           } else {
-            sendPlayerCommand('unloadModule', ['captions']);
+            sendCommand('unloadModule', ['captions']);
           }
           emitState();
         },
@@ -895,119 +1140,7 @@ const YouTubeVideoStage: React.FC<{
     return () => {
       if (stageRef) stageRef.current = null;
     };
-  }, [stageRef, youtubeId, isLive, sendPlayerCommand, emitState]);
-
-  // Listen for YouTube iframe postMessage telemetry (progress, state, 360p quality, speed, loop)
-  useEffect(() => {
-    if (hostMode === 'blocked') return;
-
-    const onMessage = (event: MessageEvent) => {
-      if (!event.origin.includes('youtube')) return;
-      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
-
-      let payload: {
-        event?: string;
-        info?: number | {
-          playerState?: number;
-          currentTime?: number;
-          duration?: number;
-          muted?: boolean;
-          playbackRate?: number;
-        };
-      } | null = null;
-
-      if (typeof event.data === 'string') {
-        try {
-          payload = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-      } else if (typeof event.data === 'object' && event.data !== null) {
-        payload = event.data;
-      }
-      if (!payload) return;
-
-      if (payload.event === 'onError') {
-        setHostMode((prev) => {
-          if (prev === 'primary' && !isLive) return 'yt-fallback';
-          return 'blocked';
-        });
-        return;
-      }
-
-      if (payload.event === 'onReady') {
-        applyPreferredQualityAndSpeed();
-        return;
-      }
-
-      if (payload.event === 'infoDelivery' && typeof payload.info === 'object' && payload.info) {
-        const { playerState, currentTime, duration, muted } = payload.info;
-        let dirty = false;
-
-        if (typeof duration === 'number') {
-          if (duration === 0 && playerState === 1) {
-            onLiveChangeRef.current?.(true);
-          } else if (Number.isFinite(duration) && duration > 0 && duration !== durationRef.current) {
-            durationRef.current = duration;
-            dirty = true;
-          }
-        }
-        if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
-          currentTimeRef.current = currentTime;
-          if (durationRef.current > 0) {
-            onProgressRef.current?.(Math.min(1, Math.max(0, currentTime / durationRef.current)));
-          }
-          dirty = true;
-        }
-        if (typeof muted === 'boolean' && muted !== isMutedRef.current) {
-          isMutedRef.current = muted;
-          dirty = true;
-        }
-        if (playerState === 1 || playerState === 3) {
-          if (playerState === 1) {
-            if (!isPlayingRef.current) {
-              isPlayingRef.current = true;
-              dirty = true;
-            }
-            if (!startedRef.current) {
-              startedRef.current = true;
-              sendPlayerCommand('unMute');
-              sendPlayerCommand('setVolume', [100]);
-              applyPreferredQualityAndSpeed();
-              onPlayingRef.current?.();
-            } else {
-              // Reinforce preferred quality (default 360p) & speed on resume/quality change
-              applyPreferredQualityAndSpeed();
-            }
-          }
-          setFrameLoaded(true);
-        } else if (playerState === 2) {
-          if (isPlayingRef.current) {
-            isPlayingRef.current = false;
-            dirty = true;
-          }
-        } else if (playerState === 0) {
-          if (loopRef.current && !isLive) {
-            currentTimeRef.current = 0;
-            sendPlayerCommand('seekTo', [0, true]);
-            sendPlayerCommand('playVideo');
-            onProgressRef.current?.(0);
-          } else {
-            isPlayingRef.current = false;
-            onProgressRef.current?.(1);
-            dirty = true;
-          }
-        }
-
-        if (dirty) emitState();
-      }
-    };
-
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-    };
-  }, [hostMode, isLive, sendPlayerCommand, applyPreferredQualityAndSpeed, emitState]);
+  }, [stageRef, sendCommand, emitState]);
 
   if (hostMode === 'blocked') {
     return (
@@ -1045,30 +1178,11 @@ const YouTubeVideoStage: React.FC<{
         >
           <BharteaThumbImage item={posterItem} className="h-full w-full object-cover opacity-85" />
           <span className="absolute flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/30">
-            <Play className="h-5 w-5 translate-x-0.5 fill-current animate-pulse" />
+            <Play className="h-5 w-5 translate-x-0.5 fill-current" />
           </span>
         </div>
       )}
-
-      <iframe
-        key={`${embedHost}-${youtubeId}`}
-        ref={iframeRef}
-        src={embedSrc}
-        title={title}
-        loading="lazy"
-        scrolling="no"
-        referrerPolicy="strict-origin-when-cross-origin"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-        allowFullScreen
-        onLoad={() => {
-          setFrameLoaded(true);
-          announceListening();
-        }}
-        onError={() => {
-          setHostMode((prev) => (prev === 'primary' && !isLive ? 'yt-fallback' : 'blocked'));
-        }}
-        className="h-full w-full border-0 bg-black"
-      />
+      <div ref={playerSlotRef} className="h-full w-full bg-black" />
     </div>
   );
 };
@@ -1266,6 +1380,7 @@ const AnimationVideoStage: React.FC<{
         youtubeId={item.youtubeId}
         title={item.title}
         isLive={item.isLive}
+        autoPlay
         thumbnailUrl={resolveThumbSrc(item)}
         stageRef={stageRef}
         onProgress={onProgress}
@@ -1769,7 +1884,11 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
 
   const isInteractiveSwipeBlocker = useCallback((target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
-    return Boolean(target.closest('button, a, input, textarea, select, iframe, [role="slider"]'));
+    return Boolean(
+      target.closest(
+        'button, a, input, textarea, select, iframe, [role="slider"], [data-yt-control-bar="1"]'
+      )
+    );
   }, []);
 
   // Native non-passive touch listeners so horizontal swipes lock cleanly without scroll hijacking or touchcancel
@@ -2037,7 +2156,10 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
 
   const handleBlankScreenClick = useCallback((e: React.MouseEvent) => {
     const target = e.target as Element | null;
-    if (target && target.closest('button, a, input, textarea, select, [role="slider"]')) {
+    if (
+      target &&
+      target.closest('button, a, input, textarea, select, [role="slider"], [data-yt-control-bar="1"]')
+    ) {
       return;
     }
     if (suppressTapRevealRef.current) {
@@ -2820,7 +2942,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                           e.stopPropagation();
                         }
                       }}
-                      className="flex w-full shrink-0 flex-col gap-0 will-change-transform cursor-default"
+                      className="flex w-full shrink-0 flex-col gap-0 cursor-default"
                     >
                     {isUnsafeBharteaItem(selected) ? (
                       <div className="flex aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] items-center justify-center bg-black px-6 text-center">
@@ -2839,20 +2961,19 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                           youtubeId={selected.youtubeId}
                           title={selected.title}
                           isLive={selected.isLive}
+                          autoPlay={false}
                           thumbnailUrl={resolveThumbSrc(selected)}
                           stageRef={animStageRef}
                           onProgress={handleAnimProgress}
                           onStateChange={setYtState}
-                          onPlaying={() => setIsAnimChromeHidden(true)}
                         />
-                        {renderIframeSwipeEdges()}
                       </div>
                     ) : selected.kind === 'link' && safeSelectedUrl ? (
                       <div className="relative aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] overflow-hidden bg-black">
                         <iframe
                           src={
                             /youtube(?:-nocookie)?\.com\/embed\//i.test(safeSelectedUrl)
-                              ? `${safeSelectedUrl}${safeSelectedUrl.includes('?') ? '&' : '?'}autoplay=1&mute=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
+                              ? `${safeSelectedUrl.replace('www.youtube-nocookie.com', 'www.youtube.com')}${safeSelectedUrl.includes('?') ? '&' : '?'}autoplay=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
                               : safeSelectedUrl
                           }
                           title={selected.title}
@@ -2860,22 +2981,18 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                           referrerPolicy="strict-origin-when-cross-origin"
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                           allowFullScreen
-                          onLoad={() => setIsAnimChromeHidden(true)}
                           className="h-full w-full border-0 bg-black"
                         />
-                        {renderIframeSwipeEdges()}
                       </div>
                     ) : selected.kind === 'video' && activeMediaSrc ? (
                       <div className="aspect-video w-full max-h-[calc(100dvh-40px)] sm:max-h-[calc(100dvh-44px)] overflow-hidden bg-black">
-                        <AnimationVideoStage
-                          item={selected}
-                          mediaSrc={activeMediaSrc}
-                          loading={loadingBlob}
-                          stageRef={animStageRef}
-                          onProgress={handleAnimProgress}
-                          chromeHidden={isAnimChromeHidden}
-                          onRevealChrome={handleGuardedRevealChrome}
-                          onPlaying={() => setIsAnimChromeHidden(true)}
+                        <video
+                          src={activeMediaSrc}
+                          poster={resolveThumbSrc(selected)}
+                          preload="metadata"
+                          controls
+                          playsInline
+                          className="h-full w-full bg-black object-contain"
                         />
                       </div>
                     ) : selected.kind === 'video' && !activeMediaSrc ? (
@@ -3047,7 +3164,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
       : `https://www.youtube.com/watch?v=${video.youtubeId}`
     : video.url || '';
   const embedIframeSrc = isEmbedUrl && video.url
-    ? `${video.url}${video.url.includes('?') ? '&' : '?'}autoplay=1&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
+    ? `${video.url.replace('www.youtube-nocookie.com', 'www.youtube.com')}${video.url.includes('?') ? '&' : '?'}autoplay=0&rel=0&playsinline=1&fs=1&controls=1&vq=medium&origin=${encodeURIComponent(window.location.origin)}`
     : '';
 
   return createPortal(
@@ -3124,7 +3241,11 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
-          onClick={() => setIsChromeHidden((h) => !h)}
+          onClick={(e) => {
+            const target = e.target as Element | null;
+            if (target?.closest('[data-yt-control-bar="1"]')) return;
+            setIsChromeHidden((h) => !h);
+          }}
           className="flex min-h-0 flex-1 flex-col items-stretch overflow-x-hidden overflow-y-auto px-0 pt-10 sm:pt-11 pb-safe cursor-pointer select-none"
         >
           <div
@@ -3142,9 +3263,7 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 src={video.url}
                 preload="metadata"
                 controls
-                autoPlay
                 playsInline
-                onPlay={() => setIsChromeHidden(true)}
                 className="h-full w-full bg-black object-contain"
               />
             ) : isEmbedUrl ? (
@@ -3155,7 +3274,6 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 referrerPolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
-                onLoad={() => setIsChromeHidden(true)}
                 className="h-full w-full border-0 bg-black"
               />
             ) : video.youtubeId ? (
@@ -3163,12 +3281,12 @@ export const BharteaYouTubePlayerModal: React.FC<BharteaYouTubePlayerModalProps>
                 youtubeId={video.youtubeId}
                 title={video.title}
                 isLive={video.isLive}
+                autoPlay={false}
                 thumbnailUrl={resolveThumbSrc(video)}
                 stageRef={stageRef}
                 onProgress={handleProgress}
                 onLiveChange={setDetectedLive}
                 onStateChange={setYtState}
-                onPlaying={() => setIsChromeHidden(true)}
               />
             ) : null}
           </div>
