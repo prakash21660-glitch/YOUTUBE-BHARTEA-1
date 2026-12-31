@@ -458,6 +458,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonResponse({
       configured: adminPassword.length > 0,
       source: adminPassword.length > 0 ? 'env' : 'unset',
+      setupSupported: false,
     });
   }
 

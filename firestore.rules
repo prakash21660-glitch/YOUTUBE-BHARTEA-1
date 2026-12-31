@@ -7,6 +7,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isValidId(id) {
       return id is string
         && id.size() >= 1
@@ -14,36 +22,375 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // ---------- Public Content Items (Live Read for All Users) ----------
-    // Direct client writes are blocked. All updates come from the password-protected
-    // server API using the Firebase Service Account (100% free Spark plan compatible).
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'prakash21660@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true);
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptionalNum(data, key, minVal, maxVal) {
+      return !(key in data)
+        || ((data[key] is int || data[key] is float)
+          && data[key] >= minVal
+          && data[key] <= maxVal);
+    }
+
+    function isValidDropdown(dc) {
+      return dc is map
+        && dc.keys().hasAll(['kind', 'sourceType'])
+        && dc.keys().hasOnly(['kind', 'sourceType', 'url', 'fileName', 'mimeType', 'fileSize'])
+        && dc.kind in ['pdf', 'image']
+        && dc.sourceType in ['upload', 'url']
+        && isOptionalString(dc, 'url', 2000)
+        && isOptionalString(dc, 'fileName', 200)
+        && isOptionalString(dc, 'mimeType', 120)
+        && isOptionalNum(dc, 'fileSize', 0, 500000000);
+    }
+
+    function isValidContentItem(data, itemId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'category', 'kind', 'sourceType', 'title',
+          'hidden', 'deleted', 'createdAt', 'order', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'category', 'subCategory', 'kind', 'sourceType', 'title',
+          'subtitle', 'body', 'highlights', 'quote', 'animationPreset',
+          'durationSeconds', 'url', 'youtubeId', 'isLive', 'fileName',
+          'mimeType', 'fileSize', 'thumbnailUrl', 'dropdownContent',
+          'hidden', 'deleted', 'publishAt', 'createdAt', 'order',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.id == itemId
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.category in ['animation', 'post', 'video']
+        && data.kind in ['video', 'image', 'pdf', 'youtube', 'link', 'article']
+        && data.sourceType in ['upload', 'url']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.hidden is bool
+        && data.deleted is bool
+        && (data.createdAt is int || data.createdAt is float)
+        && data.createdAt >= 0
+        && (data.order is int || data.order is float)
+        && data.order >= -100000
+        && data.order <= 100000
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && isOptionalString(data, 'subCategory', 80)
+        && isOptionalString(data, 'subtitle', 300)
+        && isOptionalString(data, 'body', 20000)
+        && (!('highlights' in data) || (
+          data.highlights is list
+          && data.highlights.size() <= 20
+          && (data.highlights.size() == 0
+            || (data.highlights[0] is string && data.highlights[0].size() <= 400))
+        ))
+        && isOptionalString(data, 'quote', 1000)
+        && (!('animationPreset' in data) || data.animationPreset in [
+          'focus-loop', 'distraction-shield', 'summit-dawn', 'habit-stairs',
+          'hourglass-flow', 'tunnel-vision', 'rain-to-sun', 'constellation',
+          'ember-forge', 'compass-path', 'lotus-calm', 'wave-momentum',
+          'lightning-break', 'orbit-mastery', 'domino-chain'
+        ])
+        && isOptionalNum(data, 'durationSeconds', 0, 86400)
+        && isOptionalString(data, 'url', 2000)
+        && isOptionalString(data, 'youtubeId', 32)
+        && isOptionalBool(data, 'isLive')
+        && isOptionalString(data, 'fileName', 200)
+        && isOptionalString(data, 'mimeType', 120)
+        && isOptionalNum(data, 'fileSize', 0, 500000000)
+        && isOptionalString(data, 'thumbnailUrl', 2000)
+        && (!('dropdownContent' in data) || isValidDropdown(data.dropdownContent))
+        && isOptionalNum(data, 'publishAt', 0, 9999999999999);
+    }
+
+    function isValidPopup(data, popupId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'category', 'label', 'enabled', 'autoSend', 'text',
+          'isSponsored', 'hasImage', 'startDate', 'endDate',
+          'startTime', 'endTime', 'daysOfWeek', 'order', 'deleted',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'category', 'label', 'enabled', 'autoSend', 'text',
+          'hasImage', 'imageFileName', 'isSponsored', 'headerTitle',
+          'sponsorName', 'sponsorBadge', 'highlightText', 'couponCode',
+          'buttonText', 'hideFooterButton', 'footerNote', 'accentTone',
+          'openDelaySeconds', 'autoCloseSeconds', 'frequency',
+          'startDate', 'endDate', 'startTime', 'endTime', 'daysOfWeek',
+          'order', 'deleted', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == popupId
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.category in ['simple', 'sponsor']
+        && data.label is string
+        && data.label.size() <= 120
+        && data.enabled is bool
+        && data.autoSend is bool
+        && data.text is string
+        && data.text.size() <= 3000
+        && data.isSponsored is bool
+        && data.hasImage is bool
+        && data.startDate is string
+        && data.startDate.size() <= 10
+        && data.startDate.matches('^$|^\\d{4}-\\d{2}-\\d{2}$')
+        && data.endDate is string
+        && data.endDate.size() <= 10
+        && data.endDate.matches('^$|^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string
+        && data.startTime.size() <= 5
+        && data.startTime.matches('^$|^\\d{2}:\\d{2}$')
+        && data.endTime is string
+        && data.endTime.size() <= 5
+        && data.endTime.matches('^$|^\\d{2}:\\d{2}$')
+        && data.daysOfWeek is list
+        && data.daysOfWeek.size() <= 7
+        && (data.daysOfWeek.size() == 0
+          || (data.daysOfWeek[0] is int && data.daysOfWeek[0] >= 0 && data.daysOfWeek[0] <= 6))
+        && (data.order is int || data.order is float)
+        && data.order >= -1000
+        && data.order <= 1000
+        && data.deleted is bool
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && isOptionalString(data, 'imageFileName', 200)
+        && isOptionalString(data, 'headerTitle', 120)
+        && isOptionalString(data, 'sponsorName', 120)
+        && isOptionalString(data, 'sponsorBadge', 60)
+        && isOptionalString(data, 'highlightText', 300)
+        && isOptionalString(data, 'couponCode', 60)
+        && isOptionalString(data, 'buttonText', 60)
+        && isOptionalBool(data, 'hideFooterButton')
+        && isOptionalString(data, 'footerNote', 300)
+        && (!('accentTone' in data)
+          || data.accentTone in ['auto', 'amber', 'emerald', 'sky', 'rose', 'neutral'])
+        && (!('openDelaySeconds' in data)
+          || data.openDelaySeconds == null
+          || (data.openDelaySeconds is int
+            && data.openDelaySeconds >= 0
+            && data.openDelaySeconds <= 60))
+        && isOptionalNum(data, 'autoCloseSeconds', 0, 120)
+        && (!('frequency' in data)
+          || data.frequency in ['always', 'once-per-day', 'once-ever']);
+    }
+
+    function isValidCatArray(arr) {
+      return arr is list
+        && arr.size() <= 60
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 80));
+    }
+
+    function isValidSubCategories(data) {
+      return data is map
+        && data.keys().hasAll(['post', 'animation', 'video', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['post', 'animation', 'video', 'updatedAt', 'updatedBy'])
+        && isValidCatArray(data.post)
+        && isValidCatArray(data.animation)
+        && isValidCatArray(data.video)
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128;
+    }
+
+    function isValidAppearance(data) {
+      return data is map
+        && data.keys().hasAll(['topBarIntensity', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['topBarIntensity', 'updatedAt', 'updatedBy'])
+        && (data.topBarIntensity is int || data.topBarIntensity is float)
+        && data.topBarIntensity >= 0
+        && data.topBarIntensity <= 100
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128;
+    }
+
+    function isValidPopupDelivery(data) {
+      return data is map
+        && data.keys().hasAll([
+          'autoSendEnabled', 'openDelaySeconds', 'maxDailyAutoShows',
+          'cooldownMinutes', 'quietHoursEnabled', 'allowedStartTime',
+          'allowedEndTime', 'allowedDays', 'priorityMode',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'autoSendEnabled', 'openDelaySeconds', 'maxDailyAutoShows',
+          'cooldownMinutes', 'quietHoursEnabled', 'allowedStartTime',
+          'allowedEndTime', 'allowedDays', 'priorityMode',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.autoSendEnabled is bool
+        && data.openDelaySeconds is int
+        && data.openDelaySeconds >= 0
+        && data.openDelaySeconds <= 60
+        && data.maxDailyAutoShows is int
+        && data.maxDailyAutoShows >= 0
+        && data.maxDailyAutoShows <= 99
+        && data.cooldownMinutes is int
+        && data.cooldownMinutes >= 0
+        && data.cooldownMinutes <= 1440
+        && data.quietHoursEnabled is bool
+        && data.allowedStartTime is string
+        && data.allowedStartTime.size() == 5
+        && data.allowedStartTime.matches('^\\d{2}:\\d{2}$')
+        && data.allowedEndTime is string
+        && data.allowedEndTime.size() == 5
+        && data.allowedEndTime.matches('^\\d{2}:\\d{2}$')
+        && data.allowedDays is list
+        && data.allowedDays.size() <= 7
+        && (data.allowedDays.size() == 0
+          || (data.allowedDays[0] is int && data.allowedDays[0] >= 0 && data.allowedDays[0] <= 6))
+        && data.priorityMode in ['rotate-all', 'sponsor-first', 'simple-first', 'only-sponsor', 'only-simple']
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128;
+    }
+
+    function isValidAdminRole(data, uid) {
+      return data is map
+        && data.keys().hasAll(['uid', 'active', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'active', 'createdAt'])
+        && data.uid == uid
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.active is bool
+        && data.createdAt == request.time;
+    }
+
+    // ---------- Public Content Items (Live Read for All Users, Admin Write) ----------
     match /contentItems/{itemId} {
       allow get: if isValidId(itemId);
       allow list: if resource.data.deleted in [true, false];
-      allow create, update, delete: if false;
+      allow create: if isValidId(itemId)
+        && isValidContentItem(incoming(), itemId)
+        && isAdmin();
+      allow update: if isValidId(itemId)
+        && isValidContentItem(incoming(), itemId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'subCategory', 'kind', 'sourceType', 'title',
+          'subtitle', 'body', 'highlights', 'quote', 'animationPreset',
+          'durationSeconds', 'url', 'youtubeId', 'isLive', 'fileName',
+          'mimeType', 'fileSize', 'thumbnailUrl', 'dropdownContent',
+          'hidden', 'deleted', 'publishAt', 'order', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isValidId(itemId) && isAdmin();
     }
 
-    // ---------- Public Brand Popups (Live Read for All Users) ----------
+    // ---------- Public Brand Popups (Live Read for All Users, Admin Write) ----------
     match /popups/{popupId} {
       allow get: if isValidId(popupId);
       allow list: if resource.data.deleted in [true, false];
-      allow create, update, delete: if false;
+      allow create: if isValidId(popupId)
+        && isValidPopup(incoming(), popupId)
+        && isAdmin();
+      allow update: if isValidId(popupId)
+        && isValidPopup(incoming(), popupId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'label', 'enabled', 'autoSend', 'text',
+          'hasImage', 'imageFileName', 'isSponsored', 'headerTitle',
+          'sponsorName', 'sponsorBadge', 'highlightText', 'couponCode',
+          'buttonText', 'hideFooterButton', 'footerNote', 'accentTone',
+          'openDelaySeconds', 'autoCloseSeconds', 'frequency',
+          'startDate', 'endDate', 'startTime', 'endTime', 'daysOfWeek',
+          'order', 'deleted', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if isValidId(popupId) && isAdmin();
     }
 
-    // ---------- Public App Configuration (Live Read for All Users) ----------
+    // ---------- Public App Configuration (Live Read for All Users, Admin Write) ----------
     match /config/subCategories {
       allow get: if true;
-      allow write: if false;
+      allow create: if isValidSubCategories(incoming()) && isAdmin();
+      allow update: if isValidSubCategories(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'post', 'animation', 'video', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
     }
 
     match /config/appearance {
       allow get: if true;
-      allow write: if false;
+      allow create: if isValidAppearance(incoming()) && isAdmin();
+      allow update: if isValidAppearance(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'topBarIntensity', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
     }
 
     match /config/popupDelivery {
       allow get: if true;
-      allow write: if false;
+      allow create: if isValidPopupDelivery(incoming()) && isAdmin();
+      allow update: if isValidPopupDelivery(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'autoSendEnabled', 'openDelaySeconds', 'maxDailyAutoShows',
+          'cooldownMinutes', 'quietHoursEnabled', 'allowedStartTime',
+          'allowedEndTime', 'allowedDays', 'priorityMode',
+          'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // ---------- Admin Allowlist Roles ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminRole(incoming(), uid) && isAdmin();
+      allow update: if isValidId(uid)
+        && isValidAdminRole(incoming(), uid)
+        && isAdmin()
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active']);
+      allow delete: if isValidId(uid) && isBootstrapAdmin();
     }
   }
 }

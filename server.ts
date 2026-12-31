@@ -267,7 +267,7 @@ async function startServer() {
 
   app.get('/api/admin/status', (_req, res) => {
     const source = getActiveAdminSource();
-    res.json({ configured: source !== 'unset', source });
+    res.json({ configured: source !== 'unset', source, setupSupported: true });
   });
 
   app.post('/api/admin/setup', adminJson, (req, res) => {

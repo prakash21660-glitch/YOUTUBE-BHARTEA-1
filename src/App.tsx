@@ -58,13 +58,18 @@ import {
   prefetchBharteaPostAndAnimMedia,
   requestPersistentStorage,
 } from './utils/mediaOfflineCache';
+import type { User } from 'firebase/auth';
 import {
+  auth,
   isQuotaExceededError,
   testConnection,
 } from './lib/firebase';
 import {
+  isAuthorizedGoogleAdminUser,
   logoutAdminSession,
   setAdminSessionToken,
+  signOutAdminGoogle,
+  subscribeAdminGoogleAuth,
 } from './lib/adminAuth';
 import {
   CloudSyncError,
@@ -199,11 +204,14 @@ export default function App() {
   const [isCheckingBharteaNet, setIsCheckingBharteaNet] = useState(false);
   const [bharteaRetryNotice, setBharteaRetryNotice] = useState<string | null>(null);
   const [adminSessionToken, setAdminSessionTokenState] = useState<string | null>(null);
+  const [googleAdminUser, setGoogleAdminUser] = useState<User | null>(() =>
+    isAuthorizedGoogleAdminUser(auth.currentUser) ? auth.currentUser : null
+  );
   const [isLocalAdminUnlocked, setIsLocalAdminUnlocked] = useState(false);
   const isLocalAdminUnlockedRef = useRef(false);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
-  const isAdminUnlocked = Boolean(adminSessionToken) || isLocalAdminUnlocked;
+  const isAdminUnlocked = Boolean(googleAdminUser) || Boolean(adminSessionToken) || isLocalAdminUnlocked;
 
   const isBharteaDetailOpen = Boolean(
     openBharteaDetails.post || openBharteaDetails.animation || openBharteaDetails.video
@@ -241,6 +249,7 @@ export default function App() {
   const launchPopupHandledRef = useRef(false);
   const launchPopupTimerRef = useRef<number | null>(null);
   const adminSessionTokenRef = useRef<string | null>(null);
+  const googleAdminUserRef = useRef<User | null>(googleAdminUser);
   const localItemsLoadedRef = useRef(false);
   const pendingCloudContentRef = useRef<CloudContentSnapshot | null>(null);
   const appearanceDebounceRef = useRef<number | null>(null);
@@ -255,9 +264,21 @@ export default function App() {
   popupStateRef.current = popupState;
   isOnAppLaunchHomeRef.current = isOnAppLaunchHome;
   adminSessionTokenRef.current = adminSessionToken;
+  googleAdminUserRef.current = googleAdminUser;
   bharteaSubCategoriesRef.current = bharteaSubCategories;
   topBarIntensityRef.current = topBarIntensity;
   bharteaItemsRef.current = bharteaItems;
+
+  useEffect(() => {
+    return subscribeAdminGoogleAuth((user) => {
+      googleAdminUserRef.current = user;
+      setGoogleAdminUser(user);
+      if (user) {
+        isLocalAdminUnlockedRef.current = false;
+        setIsLocalAdminUnlocked(false);
+      }
+    });
+  }, []);
 
   // Background prefetch secondary screens after initial Home paint
   useEffect(() => {
@@ -326,8 +347,17 @@ export default function App() {
   }, [goHome]);
 
   const handleAdminUnlocked = useCallback(
-    (token: string | null, mode: 'server' | 'local') => {
-      if (mode === 'server' && token) {
+    (token: string | null, mode: 'google' | 'server' | 'local') => {
+      if (mode === 'google') {
+        const current = isAuthorizedGoogleAdminUser(auth.currentUser) ? auth.currentUser : null;
+        googleAdminUserRef.current = current;
+        setGoogleAdminUser(current);
+        adminSessionTokenRef.current = null;
+        setAdminSessionToken(null);
+        setAdminSessionTokenState(null);
+        isLocalAdminUnlockedRef.current = false;
+        setIsLocalAdminUnlocked(false);
+      } else if (mode === 'server' && token) {
         adminSessionTokenRef.current = token;
         setAdminSessionToken(token);
         setAdminSessionTokenState(token);
@@ -351,7 +381,10 @@ export default function App() {
   );
 
   const handleLockAdmin = useCallback(() => {
+    void signOutAdminGoogle();
     void logoutAdminSession();
+    googleAdminUserRef.current = null;
+    setGoogleAdminUser(null);
     adminSessionTokenRef.current = null;
     setAdminSessionTokenState(null);
     isLocalAdminUnlockedRef.current = false;
@@ -364,7 +397,7 @@ export default function App() {
 
   const handleOpenCategoryAdmin = useCallback(
     (category: BharteaCategory) => {
-      if (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) {
+      if (!googleAdminUserRef.current && !adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) {
         setIsAdminAccessModalOpen(true);
         return;
       }
@@ -397,7 +430,10 @@ export default function App() {
       const nextRoute = (e.state?.route as AppRoute | undefined) ?? 'home';
       const resolved = VALID_ROUTES.has(nextRoute) ? nextRoute : 'home';
       const canAccessAdmin =
-        adminAccessEnabled && (Boolean(adminSessionTokenRef.current) || isLocalAdminUnlockedRef.current);
+        adminAccessEnabled &&
+        (Boolean(googleAdminUserRef.current) ||
+          Boolean(adminSessionTokenRef.current) ||
+          isLocalAdminUnlockedRef.current);
       setActiveRoute(resolved === 'admin-panel' && !canAccessAdmin ? 'home' : resolved);
     };
     window.addEventListener('popstate', onPopState);
@@ -565,7 +601,9 @@ export default function App() {
     if (brandAdminTapCountRef.current >= 7) {
       brandAdminTapCountRef.current = 0;
       setIsBrandPopupOpen(false);
-      if (adminSessionTokenRef.current) {
+      if (googleAdminUserRef.current) {
+        handleAdminUnlocked(null, 'google');
+      } else if (adminSessionTokenRef.current) {
         handleAdminUnlocked(adminSessionTokenRef.current, 'server');
       } else {
         setIsAdminAccessModalOpen(true);
@@ -642,7 +680,7 @@ export default function App() {
     const msg = err instanceof Error ? err.message : String(err);
     if (/permission/i.test(msg)) {
       setCloudSyncNotice(
-        'Saved locally. Add FIREBASE_SERVICE_ACCOUNT in Settings → Secrets to enable cloud writes.'
+        'Firestore permission denied. Sign in with prakash21660@gmail.com to sync updates live.'
       );
       return;
     }
@@ -750,8 +788,9 @@ export default function App() {
   }, [isOnline, bharteaItems]);
 
   const getCloudWriterId = useCallback((): string | null => {
-    if (!adminSessionTokenRef.current) return null;
-    return 'admin-password';
+    if (googleAdminUserRef.current) return googleAdminUserRef.current.uid;
+    if (adminSessionTokenRef.current) return 'admin-password';
+    return null;
   }, []);
 
   const handleSyncAllSettingsToCloud = useCallback(async () => {
@@ -1421,7 +1460,9 @@ export default function App() {
               <CloudSyncBanner
                 isOnline={isOnline}
                 isSyncing={isCloudSyncing}
-                isLocalMode={isLocalAdminUnlocked && !adminSessionToken}
+                isGoogleMode={Boolean(googleAdminUser)}
+                googleEmail={googleAdminUser?.email ?? null}
+                isLocalMode={isLocalAdminUnlocked && !adminSessionToken && !googleAdminUser}
                 notice={cloudSyncNotice}
                 onDismissNotice={() => setCloudSyncNotice(null)}
                 onSyncAll={() => void handleSyncAllSettingsToCloud()}
@@ -1455,6 +1496,8 @@ export default function App() {
           <AdminAccessModal
             isOpen={isAdminAccessModalOpen}
             isEnabled={adminAccessEnabled}
+            isGoogleUnlocked={Boolean(googleAdminUser)}
+            googleEmail={googleAdminUser?.email ?? null}
             isSessionUnlocked={Boolean(adminSessionToken)}
             isLocalUnlocked={isLocalAdminUnlocked}
             onUnlocked={handleAdminUnlocked}
@@ -1462,7 +1505,13 @@ export default function App() {
             onClose={() => setIsAdminAccessModalOpen(false)}
             onLockSession={handleLockAdmin}
             onProceedToAdmin={() => {
-              if (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) return;
+              if (
+                !googleAdminUserRef.current &&
+                !adminSessionTokenRef.current &&
+                !isLocalAdminUnlockedRef.current
+              ) {
+                return;
+              }
               if (!adminAccessEnabled) {
                 setAdminAccessEnabled(true);
                 saveAdminAccessEnabled(true);

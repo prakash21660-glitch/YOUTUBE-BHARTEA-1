@@ -1,3 +1,14 @@
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { auth } from './firebase';
+
+export const ADMIN_GOOGLE_EMAIL = 'prakash21660@gmail.com';
+
 let memoryAdminToken: string | null = null;
 
 const LOCAL_PASSCODE_KEY = 'bhartea_local_admin_auth_v1';
@@ -7,7 +18,44 @@ interface StoredLocalPasscode {
   hash: string;
 }
 
-export type AdminPasswordSource = 'env' | 'claimed' | 'local' | 'unset';
+export type AdminPasswordSource = 'google' | 'env' | 'claimed' | 'local' | 'unset';
+
+export function isAuthorizedGoogleAdminUser(user: User | null | undefined): user is User {
+  if (!user || !user.emailVerified || !user.email) return false;
+  return user.email.trim().toLowerCase() === ADMIN_GOOGLE_EMAIL;
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    login_hint: ADMIN_GOOGLE_EMAIL,
+    prompt: 'select_account',
+  });
+  const credential = await signInWithPopup(auth, provider);
+  const signedEmail = credential.user.email || 'this account';
+  if (!isAuthorizedGoogleAdminUser(credential.user)) {
+    await signOut(auth).catch(() => {});
+    throw new Error(
+      `Access denied for ${signedEmail}. Please sign in with verified admin account ${ADMIN_GOOGLE_EMAIL}.`
+    );
+  }
+  return credential.user;
+}
+
+export async function signOutAdminGoogle(): Promise<void> {
+  if (!auth.currentUser) return;
+  try {
+    await signOut(auth);
+  } catch {
+    // ignore sign-out error
+  }
+}
+
+export function subscribeAdminGoogleAuth(callback: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, (user) => {
+    callback(isAuthorizedGoogleAdminUser(user) ? user : null);
+  });
+}
 
 export function getAdminSessionToken(): string | null {
   return memoryAdminToken;
@@ -21,6 +69,7 @@ export interface AdminStatusResponse {
   configured: boolean;
   source: AdminPasswordSource;
   serverAvailable: boolean;
+  setupSupported: boolean;
 }
 
 function isJsonResponse(resp: Response): boolean {
@@ -98,18 +147,22 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
       const data = (await resp.json()) as {
         configured?: boolean;
         source?: 'env' | 'claimed' | 'unset';
+        setupSupported?: boolean;
       };
+      const setupSupported = data.setupSupported !== false;
       if (data.configured && data.source && data.source !== 'unset') {
         return {
           configured: true,
           source: data.source,
           serverAvailable: true,
+          setupSupported,
         };
       }
       return {
         configured: false,
         source: 'unset',
         serverAvailable: true,
+        setupSupported,
       };
     }
   } catch {
@@ -121,6 +174,7 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
     configured: localSet,
     source: localSet ? 'local' : 'unset',
     serverAvailable: false,
+    setupSupported: false,
   };
 }
 

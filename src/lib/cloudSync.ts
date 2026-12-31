@@ -4,15 +4,20 @@ import {
   limit,
   onSnapshot,
   query,
+  serverTimestamp,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
+  auth,
   db,
   FIREBASE_PROJECT_ID,
+  handleFirestoreError,
+  isQuotaExceededError,
   logFirestoreError,
   OperationType,
 } from './firebase';
-import { getAdminSessionToken } from './adminAuth';
+import { getAdminSessionToken, isAuthorizedGoogleAdminUser } from './adminAuth';
 import type {
   BharteaAnimationPreset,
   BharteaCategory,
@@ -644,11 +649,42 @@ export async function fetchCloudSyncStatus(): Promise<CloudSyncStatus | null> {
 
 async function commitCloudWrites(writes: CloudWriteEntry[]): Promise<void> {
   if (writes.length === 0) return;
+  const CHUNK_SIZE = 350;
+
+  const currentUser = auth.currentUser;
+  if (isAuthorizedGoogleAdminUser(currentUser)) {
+    for (let i = 0; i < writes.length; i += CHUNK_SIZE) {
+      const chunk = writes.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const entry of chunk) {
+        if (!isValidFirestoreId(entry.id)) continue;
+        const docRef = doc(db, entry.collection, entry.id);
+        batch.set(docRef, {
+          ...entry.data,
+          updatedBy: currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await batch.commit();
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          throw new CloudSyncError(
+            'Daily Firebase free quota exceeded. It resets at midnight Pacific time.',
+            429
+          );
+        }
+        const firstPath = chunk[0] ? `${chunk[0].collection}/${chunk[0].id}` : null;
+        handleFirestoreError(err, OperationType.WRITE, firstPath);
+      }
+    }
+    return;
+  }
+
   const token = getAdminSessionToken();
   if (!token) {
     throw new CloudSyncError('Cloud sync session unavailable. Changes are saved locally.', 401);
   }
-  const CHUNK_SIZE = 350;
   for (let i = 0; i < writes.length; i += CHUNK_SIZE) {
     const chunk = writes.slice(i, i + CHUNK_SIZE);
     const resp = await fetch('/api/admin/cloud/commit', {

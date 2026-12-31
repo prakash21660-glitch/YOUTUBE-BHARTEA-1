@@ -6,6 +6,8 @@ import { fetchCloudSyncStatus } from '../lib/cloudSync';
 interface CloudSyncBannerProps {
   isOnline: boolean;
   isSyncing: boolean;
+  isGoogleMode?: boolean;
+  googleEmail?: string | null;
   isLocalMode?: boolean;
   notice: string | null;
   onDismissNotice: () => void;
@@ -17,6 +19,8 @@ interface CloudSyncBannerProps {
 export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
   isOnline,
   isSyncing,
+  isGoogleMode = false,
+  googleEmail = null,
   isLocalMode = false,
   notice,
   onDismissNotice,
@@ -31,8 +35,8 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (!isOnline || isLocalMode) {
-      setServerWriteReady(null);
+    if (!isOnline || isLocalMode || isGoogleMode) {
+      setServerWriteReady(isGoogleMode ? true : null);
       setProjectMismatch(null);
       return;
     }
@@ -52,27 +56,32 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
     return () => {
       active = false;
     };
-  }, [isOnline, isLocalMode]);
+  }, [isOnline, isLocalMode, isGoogleMode]);
 
-  const isHealthy = isOnline && !isLocalMode && serverWriteReady !== false && !projectMismatch;
+  const isHealthy =
+    isOnline && !isLocalMode && (isGoogleMode || (serverWriteReady !== false && !projectMismatch));
   const heading = isLocalMode
     ? 'Local Admin Mode'
     : !isOnline
       ? 'Offline Mode'
-      : projectMismatch
-        ? 'Firebase Project Mismatch'
-        : serverWriteReady === false
-          ? 'Server Sync Key Pending'
-          : 'Firebase Connected';
+      : isGoogleMode
+        ? 'Google Admin Live Sync'
+        : projectMismatch
+          ? 'Firebase Project Mismatch'
+          : serverWriteReady === false
+            ? 'Server Sync Key Pending'
+            : 'Firebase Connected';
   const subline = isLocalMode
-    ? 'Saved on this device only · Connect Live Sync for all users'
+    ? 'Saved on this device only · Sign in with Google for all-user sync'
     : !isOnline
       ? `${FIREBASE_PROJECT_ID} · Changes saved locally`
-      : projectMismatch
-        ? `Key is for ${projectMismatch.saProject}, app uses ${projectMismatch.appProject}`
-        : serverWriteReady === false
-          ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
-          : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
+      : isGoogleMode
+        ? `${googleEmail || 'Verified Admin'} · Live on ${FIREBASE_PROJECT_ID}`
+        : projectMismatch
+          ? `Key is for ${projectMismatch.saProject}, app uses ${projectMismatch.appProject}`
+          : serverWriteReady === false
+            ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
+            : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
 
   return (
     <div className="space-y-2">
@@ -113,7 +122,7 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-600 px-3 text-[11px] font-bold text-white transition-colors hover:bg-amber-500 disabled:opacity-50 cursor-pointer disabled:cursor-default"
             >
               <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Connect Live Sync</span>
+              <span>Sign in with Google</span>
             </button>
           )}
           {!isLocalMode && (
