@@ -2151,7 +2151,7 @@ export const BharteaFeed: React.FC<BharteaFeedProps> = ({
                 <div className="h-full w-full" />
               )}
 
-              {category === 'video' ? (
+              {category === 'video' && visibleItems.length > 0 ? (
                 <PrivacyAssuranceDropdown
                   variant="full-bleed"
                   resetKey={`${category}-${activeSubCategory}`}

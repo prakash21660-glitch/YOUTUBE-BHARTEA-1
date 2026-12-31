@@ -1,3 +1,4 @@
+import firebaseAppletConfig from './firebase-applet-config.json';
 import {
   isUnsafeText,
   isUnsafeUrl,
@@ -515,7 +516,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const sa = loadServiceAccount(env);
     return jsonResponse({
       configured: Boolean(sa),
-      projectId: sa?.project_id || env.VITE_FIREBASE_PROJECT_ID || 'bhartea-500k',
+      projectId:
+        sa?.project_id ||
+        env.VITE_FIREBASE_PROJECT_ID ||
+        firebaseAppletConfig.projectId ||
+        'gen-lang-client-0670846095',
     });
   }
 
@@ -542,7 +547,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse({ error: 'Batch too large (max 350 items).' }, 400);
     }
 
-    const dbId = (env.VITE_FIREBASE_DATABASE_ID || '').trim() || '(default)';
+    const dbId =
+      (env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
+      (firebaseAppletConfig.firestoreDatabaseId || '').trim() ||
+      '(default)';
     const writes: Array<Record<string, unknown>> = [];
     for (const entry of rawWrites) {
       const e = entry as Record<string, unknown> | null;

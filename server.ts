@@ -364,6 +364,23 @@ async function startServer() {
 
   let cachedSaToken: { accessToken: string; expiresAt: number } | null = null;
 
+  interface FirebaseAppletConfigFile {
+    projectId?: string;
+    firestoreDatabaseId?: string;
+  }
+
+  function loadFirebaseAppletConfig(): FirebaseAppletConfigFile {
+    try {
+      const raw = fs.readFileSync(path.join(process.cwd(), 'firebase-applet-config.json'), 'utf8');
+      const parsed = JSON.parse(raw) as FirebaseAppletConfigFile;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  const appletFirebaseConfig = loadFirebaseAppletConfig();
+
   function loadServiceAccount(): ServiceAccountCreds | null {
     const raw = (process.env.FIREBASE_SERVICE_ACCOUNT || '').trim();
     if (!raw) return null;
@@ -493,7 +510,11 @@ async function startServer() {
     const sa = loadServiceAccount();
     res.json({
       configured: Boolean(sa),
-      projectId: sa?.project_id || process.env.VITE_FIREBASE_PROJECT_ID || 'bhartea-500k',
+      projectId:
+        sa?.project_id ||
+        process.env.VITE_FIREBASE_PROJECT_ID ||
+        appletFirebaseConfig.projectId ||
+        'gen-lang-client-0670846095',
     });
   });
 
@@ -521,7 +542,10 @@ async function startServer() {
       return;
     }
 
-    const dbId = (process.env.VITE_FIREBASE_DATABASE_ID || '').trim() || '(default)';
+    const dbId =
+      (process.env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
+      (appletFirebaseConfig.firestoreDatabaseId || '').trim() ||
+      '(default)';
     const writes: Array<Record<string, unknown>> = [];
     for (const entry of rawWrites) {
       const col = typeof entry?.collection === 'string' ? entry.collection : '';

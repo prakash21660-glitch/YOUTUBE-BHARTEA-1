@@ -11,9 +11,7 @@ import {
 } from './postPack';
 import {
   LEGACY_DEFAULT_VIDEO_IDS,
-  LEGACY_ENGLISH_VIDEO_CATEGORIES,
   VIDEO_PACK_CATEGORIES,
-  createVideoPackItems,
 } from './videoPack';
 
 export type BharteaCategory = 'animation' | 'post' | 'video';
@@ -84,8 +82,8 @@ const ANIM_50_SUBCATS_SEEDED_KEY = 'bhartea_anim_50_cats_v1';
 const ANIM_50_PACK_SEEDED_KEY = 'bhartea_anim_50_pack_v1';
 const POST_50_SUBCATS_SEEDED_KEY = 'bhartea_post_50_cats_v1';
 const POST_50_PACK_SEEDED_KEY = 'bhartea_post_50_pack_v1';
-const VIDEO_50_SUBCATS_SEEDED_KEY = 'bhartea_video_50_cats_v2';
-const VIDEO_50_PACK_SEEDED_KEY = 'bhartea_video_50_pack_v2';
+const VIDEO_SUBCATS_CLEARED_KEY = 'bhartea_video_subcats_cleared_v1';
+const VIDEO_CONTENT_CLEARED_KEY = 'bhartea_video_content_cleared_v1';
 
 export function createInitialSubCategoryMap(): BharteaSubCategoryMap {
   return {
@@ -161,17 +159,15 @@ export function loadBharteaSubCategories(): BharteaSubCategoryMap {
     // ignore storage errors
   }
 
-  // One-time migration to the 5 Hindi Indian YouTube VIDEO categories
+  // One-time cleanup: clear all pre-existing subcategories in Video section
   try {
-    if (localStorage.getItem(VIDEO_50_SUBCATS_SEEDED_KEY) !== '1') {
-      const legacyCatSet = new Set(LEGACY_ENGLISH_VIDEO_CATEGORIES.map((c) => c.toLowerCase()));
-      const keptCustom = base.video.filter((c) => !legacyCatSet.has(c.trim().toLowerCase()));
+    if (localStorage.getItem(VIDEO_SUBCATS_CLEARED_KEY) !== '1') {
       base = {
         ...base,
-        video: normalizeCategoryList([...VIDEO_PACK_CATEGORIES, ...keptCustom]),
+        video: [],
       };
       saveBharteaSubCategories(base);
-      localStorage.setItem(VIDEO_50_SUBCATS_SEEDED_KEY, '1');
+      localStorage.setItem(VIDEO_SUBCATS_CLEARED_KEY, '1');
     }
   } catch {
     // ignore storage errors
@@ -379,29 +375,26 @@ export async function loadBharteaItems(): Promise<BharteaItem[]> {
       }
     }
 
-    // One-time migration: replace the 2 legacy video placeholders with the 50 curated YouTube videos
-    let videoPackSeeded = false;
+    // One-time cleanup: remove all existing content inside the Video section
+    let videoCleared = false;
     try {
-      videoPackSeeded = localStorage.getItem(VIDEO_50_PACK_SEEDED_KEY) === '1';
+      videoCleared = localStorage.getItem(VIDEO_CONTENT_CLEARED_KEY) === '1';
     } catch {
-      videoPackSeeded = false;
+      videoCleared = false;
     }
 
-    if (!videoPackSeeded) {
-      const legacyVideosToRemove = workingList.filter((it) => legacyVideoSet.has(it.id));
-      for (const oldItem of legacyVideosToRemove) {
+    if (!videoCleared) {
+      const videosToRemove = workingList.filter(
+        (it) => it.category === 'video' || legacyVideoSet.has(it.id)
+      );
+      for (const oldItem of videosToRemove) {
         await deleteBharteaItem(oldItem.id);
       }
-      workingList = workingList.filter((it) => !legacyVideoSet.has(it.id));
-      const existingIds = new Set(workingList.map((it) => it.id));
-      const videoItems = createVideoPackItems().filter((it) => !existingIds.has(it.id));
-      if (videoItems.length > 0) {
-        await saveBharteaItemsBatch(videoItems);
-        workingList.push(...videoItems);
-      }
-      workingList.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      workingList = workingList.filter(
+        (it) => it.category !== 'video' && !legacyVideoSet.has(it.id)
+      );
       try {
-        localStorage.setItem(VIDEO_50_PACK_SEEDED_KEY, '1');
+        localStorage.setItem(VIDEO_CONTENT_CLEARED_KEY, '1');
       } catch {
         // ignore storage errors
       }
@@ -416,9 +409,12 @@ export async function loadBharteaItems(): Promise<BharteaItem[]> {
       return [
         ...createAnimationPackItems(),
         ...createPostPackItems(),
-        ...createVideoPackItems(),
         ...createDefaultBharteaItems().filter(
-          (d) => !legacyAnimSet.has(d.id) && !legacyPostSet.has(d.id) && !legacyVideoSet.has(d.id)
+          (d) =>
+            d.category !== 'video' &&
+            !legacyAnimSet.has(d.id) &&
+            !legacyPostSet.has(d.id) &&
+            !legacyVideoSet.has(d.id)
         ),
       ];
     } catch {

@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import {
   db,
+  FIREBASE_PROJECT_ID,
   logFirestoreError,
   OperationType,
 } from './firebase';
@@ -629,7 +630,7 @@ export async function fetchCloudSyncStatus(): Promise<CloudSyncStatus | null> {
     const data = (await resp.json()) as Partial<CloudSyncStatus>;
     return {
       configured: Boolean(data.configured),
-      projectId: typeof data.projectId === 'string' ? data.projectId : 'bhartea-500k',
+      projectId: typeof data.projectId === 'string' ? data.projectId : FIREBASE_PROJECT_ID,
     };
   } catch {
     return null;

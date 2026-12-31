@@ -9,17 +9,21 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyAV4nrQxQ4a76KF0TuTaf_j0frRoMs7FTc',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'bhartea-500k.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'bhartea-500k',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'bhartea-500k.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '772372206199',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:772372206199:web:b1f0311f882395beaa6c72',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseAppletConfig.apiKey,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseAppletConfig.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseAppletConfig.projectId,
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseAppletConfig.storageBucket,
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseAppletConfig.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseAppletConfig.appId,
 };
 
-const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID || '';
+const databaseId =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseAppletConfig.firestoreDatabaseId || '';
 
 const app = initializeApp(firebaseConfig);
 
@@ -136,7 +140,8 @@ export async function testConnection(): Promise<boolean> {
     await getDocFromServer(doc(db, 'config', 'appearance'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    const isNavigatorOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (isNavigatorOnline && error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
     return false;

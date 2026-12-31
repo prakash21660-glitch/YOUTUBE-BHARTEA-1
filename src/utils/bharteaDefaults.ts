@@ -2,7 +2,7 @@ import disciplineFocusImg from '../assets/images/discipline_focus_loop_179809089
 import disciplineDeepStudyImg from '../assets/images/discipline_deep_study_1798090899115.webp';
 import postHardworkImg from '../assets/images/post_hardwork_summit_1798090899181.webp';
 import postConsistencyImg from '../assets/images/post_consistency_spark_1798090897666.webp';
-import { getYouTubeThumbUrls, type BharteaItem } from './bharteaStore';
+import { type BharteaItem } from './bharteaStore';
 
 const BUILT_IN_THUMBS: Record<string, string> = {
   'default-anim-discipline-loop': disciplineFocusImg,
@@ -23,8 +23,6 @@ export function getDefaultCategoryThumb(category: BharteaItem['category']): stri
 
 export function createDefaultBharteaItems(): BharteaItem[] {
   const now = 1766500000000;
-  const pw1 = 'lBPOXjunKoE';
-  const pw2 = 'fX5G5jVB0lw';
 
   return [
     // 2 Discipline Animations (100% offline rich animated study guides)
@@ -124,50 +122,6 @@ export function createDefaultBharteaItems(): BharteaItem[] {
       ],
       hidden: false,
       createdAt: now + 4,
-      order: 1,
-      hasBlob: false,
-    },
-
-    // 2 PW (Physics Wallah) Motivational Videos (YouTube 16:9 thumbnails + dedicated watch page)
-    {
-      id: 'default-video-pw-1',
-      category: 'video',
-      kind: 'youtube',
-      sourceType: 'url',
-      title: '18 घंटे गायब होकर पागलों जैसे पढ़ो | PW Study Motivation',
-      subtitle: 'Physics Wallah (Alakh Pandey) · Deep Focus & Underground Study Mindset',
-      url: `https://www.youtube.com/watch?v=${pw1}`,
-      youtubeId: pw1,
-      thumbnailUrl: getYouTubeThumbUrls(pw1).primary,
-      body:
-        'Physics Wallah motivational session reminding users to cut out distractions, leave social media noise behind, and commit to intense, focused self-study for their dream rank and family pride.',
-      highlights: [
-        'Cut off unnecessary phone scrolling during peak exam months.',
-        'Build an unbreakable self-study routine with clear daily chapter targets.',
-      ],
-      hidden: false,
-      createdAt: now + 5,
-      order: 0,
-      hasBlob: false,
-    },
-    {
-      id: 'default-video-pw-2',
-      category: 'video',
-      kind: 'youtube',
-      sourceType: 'url',
-      title: 'बुरे समय में भी 12 घंटे ऐसे पढ़ लेना | PW Study Motivation',
-      subtitle: 'Physics Wallah (Alakh Pandey) · Overcoming Hard Times With Discipline',
-      url: `https://www.youtube.com/watch?v=${pw2}`,
-      youtubeId: pw2,
-      thumbnailUrl: getYouTubeThumbUrls(pw2).primary,
-      body:
-        'Powerful Physics Wallah motivation on staying resilient during tough times, fighting self-doubt, and showing up consistently for 12-hour study goals until success becomes inevitable.',
-      highlights: [
-        'Turn difficult circumstances into fuel for sharper focus.',
-        'Stay steady every single day regardless of external pressure.',
-      ],
-      hidden: false,
-      createdAt: now + 6,
       order: 1,
       hasBlob: false,
     },
