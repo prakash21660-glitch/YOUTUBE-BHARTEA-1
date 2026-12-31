@@ -13,13 +13,20 @@ export interface AdminStatusResponse {
   source: 'env' | 'claimed' | 'unset';
 }
 
+function isJsonResponse(resp: Response): boolean {
+  const ct = resp.headers.get('content-type') || '';
+  return ct.toLowerCase().includes('application/json');
+}
+
 export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   const resp = await fetch('/api/admin/status', {
     method: 'GET',
     headers: { Accept: 'application/json' },
   });
-  if (!resp.ok) {
-    throw new Error('Could not check admin status.');
+  if (!resp.ok || !isJsonResponse(resp)) {
+    throw new Error(
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+    );
   }
   return (await resp.json()) as AdminStatusResponse;
 }
@@ -32,6 +39,11 @@ export async function setupAdminPassword(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
+  if (!isJsonResponse(resp)) {
+    throw new Error(
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+    );
+  }
   const data = (await resp.json().catch(() => ({}))) as {
     token?: string;
     error?: string;
@@ -52,6 +64,11 @@ export async function unlockAdminWithPassword(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
+  if (!isJsonResponse(resp)) {
+    throw new Error(
+      'Server API is not active on this host yet. Sync latest code to GitHub and redeploy Cloudflare Pages.'
+    );
+  }
   const data = (await resp.json().catch(() => ({}))) as {
     token?: string;
     error?: string;

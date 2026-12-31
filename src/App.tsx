@@ -303,10 +303,20 @@ export default function App() {
     }
   }, [goHome]);
 
-  const handleAdminUnlocked = useCallback((token: string) => {
-    setAdminSessionToken(token);
-    setAdminSessionTokenState(token);
-  }, []);
+  const handleAdminUnlocked = useCallback(
+    (token: string) => {
+      adminSessionTokenRef.current = token;
+      setAdminSessionToken(token);
+      setAdminSessionTokenState(token);
+      setAdminAccessEnabled(true);
+      saveAdminAccessEnabled(true);
+      setIsAdminAccessModalOpen(false);
+      setFocusedAdminCategory(null);
+      setAdminSection('popups');
+      navigateTo('admin-panel');
+    },
+    [navigateTo]
+  );
 
   const handleLockAdmin = useCallback(() => {
     void logoutAdminSession();
@@ -1366,7 +1376,11 @@ export default function App() {
             onClose={() => setIsAdminAccessModalOpen(false)}
             onLockSession={handleLockAdmin}
             onProceedToAdmin={() => {
-              if (!adminAccessEnabled || !adminSessionTokenRef.current) return;
+              if (!adminSessionTokenRef.current) return;
+              if (!adminAccessEnabled) {
+                setAdminAccessEnabled(true);
+                saveAdminAccessEnabled(true);
+              }
               setIsAdminAccessModalOpen(false);
               setFocusedAdminCategory(null);
               setAdminSection('popups');

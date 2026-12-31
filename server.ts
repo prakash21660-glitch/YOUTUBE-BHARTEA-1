@@ -678,6 +678,27 @@ async function startServer() {
     }
   });
 
+  // Ensure Web App Manifest and brand icons always serve fresh with proper MIME types in dev & prod
+  const ICON_REVALIDATE_RE =
+    /^\/(?:manifest\.webmanifest|icon\.svg|favicon\.ico|favicon-\d+x\d+\.png|apple-touch-icon\.png|pwa-(?:maskable-)?\d+x\d+\.png|og-image\.png)$/;
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && ICON_REVALIDATE_RE.test(req.path)) {
+      if (req.path === '/manifest.webmanifest') {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        const manifestPath = isProduction
+          ? path.resolve(__dirname, 'dist', 'manifest.webmanifest')
+          : path.resolve(__dirname, 'public', 'manifest.webmanifest');
+        res.sendFile(manifestPath, (err) => {
+          if (err && !res.headersSent) next();
+        });
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    }
+    next();
+  });
+
   if (isProduction) {
     const distDir = path.resolve(__dirname, 'dist');
     const gzipMimeTypes: Record<string, string> = {

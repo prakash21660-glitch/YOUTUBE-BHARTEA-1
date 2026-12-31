@@ -124,7 +124,6 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
       setPasswordInput('');
       setConfirmInput('');
       onUnlocked(result.token);
-      setStep('controls');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not set password.');
     } finally {
@@ -146,7 +145,6 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
       setPasswordSource(result.source);
       setPasswordInput('');
       onUnlocked(result.token);
-      setStep('controls');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Incorrect password.');
     } finally {
@@ -390,9 +388,8 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
 
             <button
               type="button"
-              disabled={!isEnabled}
               onClick={onProceedToAdmin}
-              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-red-700 cursor-pointer"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>Open Admin Panel</span>

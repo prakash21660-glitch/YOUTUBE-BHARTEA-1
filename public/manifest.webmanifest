@@ -1,0 +1,35 @@
+{
+  "id": "/",
+  "name": "BHARTEA — POST, ANIMATION & VIDEO",
+  "short_name": "BHARTEA",
+  "description": "Explore POST, ANIMATION, and YouTube VIDEO search on BHARTEA (youtube.bhartea.live).",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#262626",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["education", "entertainment", "video"],
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png?v=20261231",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png?v=20261231",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png?v=20261231",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
