@@ -1,0 +1,8 @@
+{
+  "name": "YOUTUBE.BHARTEA.LIVE",
+  "description": "Minimal clean responsive app interface with header back navigation and ambient gradient framing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

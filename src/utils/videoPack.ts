@@ -1,0 +1,470 @@
+import type { BharteaItem } from './bharteaStore';
+
+export const VIDEO_PACK_CATEGORIES = [
+  'पढ़ाई टिप्स',
+  'अनुशासन',
+  'प्रेरणा',
+  'जीवन सीख',
+  'कहानियाँ',
+] as const;
+
+export type VideoPackCategory = (typeof VIDEO_PACK_CATEGORIES)[number];
+
+export const LEGACY_ENGLISH_VIDEO_CATEGORIES = [
+  'Study Tips',
+  'Discipline',
+  'Motivation',
+  'Life Lessons',
+  'Stories',
+] as const;
+
+export const LEGACY_DEFAULT_VIDEO_IDS: readonly string[] = [
+  'default-video-pw-1',
+  'default-video-pw-2',
+  ...Array.from({ length: 50 }, (_, i) => `vid-pack-${String(i + 1).padStart(2, '0')}`),
+];
+
+interface VideoPackEntry {
+  id: string;
+  youtubeId: string;
+  subCategory: VideoPackCategory;
+  title: string;
+  speaker: string;
+  subtitle: string;
+}
+
+function buildThumb(youtubeId: string): string {
+  return `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
+}
+
+export const VIDEO_PACK_ENTRIES: VideoPackEntry[] = [
+  // === पढ़ाई टिप्स (10) ===
+  {
+    id: 'vid-hi-01',
+    youtubeId: 'lDMGWlNlljY',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'स्मार्ट तरीके से पढ़ाई करने के 5 गुप्त नियम',
+    speaker: 'प्रशांत किराड़',
+    subtitle: 'कम मेहनत में ज़्यादा याद रखने और टॉपर बनने की आसान तकनीक',
+  },
+  {
+    id: 'vid-hi-02',
+    youtubeId: '9ClszCsuHiY',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'किसी भी विषय को 10 गुना तेज़ी से कैसे याद करें',
+    speaker: 'प्रशांत किराड़',
+    subtitle: 'रटने की आदत छोड़कर समझकर पढ़ने का वैज्ञानिक तरीका',
+  },
+  {
+    id: 'vid-hi-03',
+    youtubeId: 'fXZX8DfFCmQ',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'परीक्षा में बेहतरीन अंक लाने के 7 ज़रूरी टिप्स',
+    speaker: 'प्रशांत किराड़',
+    subtitle: 'रिवीज़न, नोट्स और पेपर हल करने की सही रणनीति',
+  },
+  {
+    id: 'vid-hi-04',
+    youtubeId: 'BilqDxdabTY',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'औसत छात्र बनाम टॉपर का टाइम-टेबल',
+    speaker: 'शोभित निर्वाण',
+    subtitle: 'पूरे दिन की पढ़ाई को सही समय में बांटने का असली फार्मूला',
+  },
+  {
+    id: 'vid-hi-05',
+    youtubeId: 'HBRoWeIFBFo',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'बोर्ड परीक्षा की दमदार तैयारी और कमबैक रोडमैप',
+    speaker: 'शोभित निर्वाण',
+    subtitle: 'पिछले कमज़ोर विषयों को मजबूत बनाकर आगे बढ़ने का रास्ता',
+  },
+  {
+    id: 'vid-hi-06',
+    youtubeId: 'M1571DHcXaU',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'कम समय में ज़्यादा और गहराई से पढ़ाई कैसे करें',
+    speaker: 'अमन धत्तरवाल',
+    subtitle: 'स्मार्ट स्टडी ब्लॉक और समय बचाने के व्यावहारिक उपाय',
+  },
+  {
+    id: 'vid-hi-07',
+    youtubeId: 'g3iHlf1AT58',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'किसी भी परीक्षा के लिए टॉपर्स की बेस्ट स्टडी रणनीति',
+    speaker: 'अमन धत्तरवाल',
+    subtitle: 'लक्ष्य तय करने से लेकर आखिरी दिन के रिवीज़न तक की पूरी योजना',
+  },
+  {
+    id: 'vid-hi-08',
+    youtubeId: 'HbG9_Nea5nw',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'बोर्ड परीक्षा में 95%+ अंक लाने के 5 पक्के नियम',
+    speaker: 'अमन धत्तरवाल',
+    subtitle: 'मॉक टेस्ट, गलतियों का सुधार और सही किताबों का चुनाव',
+  },
+  {
+    id: 'vid-hi-09',
+    youtubeId: 'lLwHqbU03Yk',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'टॉपर की तरह पढ़ाई करने का सबसे अलग तरीका',
+    speaker: 'श्वेताभ गंगवार',
+    subtitle: 'मूड पर नहीं बल्कि पक्के सिस्टम पर पढ़ाई करने की कला',
+  },
+  {
+    id: 'vid-hi-10',
+    youtubeId: 'Ld5vfhLStm8',
+    subCategory: 'पढ़ाई टिप्स',
+    title: 'लंबे समय तक पूरी एकाग्रता से पढ़ाई कैसे करें',
+    speaker: 'CoolMitra (हिंदी)',
+    subtitle: 'ध्यान भटकने से बचकर लगातार पढ़ाई करने की आसान आदतें',
+  },
+
+  // === अनुशासन (10) ===
+  {
+    id: 'vid-hi-11',
+    youtubeId: 'AwRfvtCpdiQ',
+    subCategory: 'अनुशासन',
+    title: 'अपना कीमती समय बर्बाद करना तुरंत बंद करें',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'मोबाइल और फालतू आदतों से बचकर लक्ष्य पर ध्यान दें',
+  },
+  {
+    id: 'vid-hi-12',
+    youtubeId: 'kFRowYi8uvA',
+    subCategory: 'अनुशासन',
+    title: 'आलस को जड़ से कैसे खत्म करें',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'काम टालने की आदत छोड़कर तुरंत शुरुआत करने की शक्ति',
+  },
+  {
+    id: 'vid-hi-13',
+    youtubeId: '7cZDRM28LgM',
+    subCategory: 'अनुशासन',
+    title: 'अपने मन को पूरी तरह काबू में कैसे रखें',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'चंचल मन को पढ़ाई और अच्छे कामों में लगाने की विधि',
+  },
+  {
+    id: 'vid-hi-14',
+    youtubeId: 'nRPb6O05Lsw',
+    subCategory: 'अनुशासन',
+    title: 'ओवरथिंकिंग (ज़्यादा सोचना) कैसे बंद करें',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'बेकार की चिंता छोड़कर शांत मन से रोज़ाना मेहनत करें',
+  },
+  {
+    id: 'vid-hi-15',
+    youtubeId: '5QdMeeSrlKA',
+    subCategory: 'अनुशासन',
+    title: '7 दिन का अनुशासन चैलेंज जो जीवन बदल देगा',
+    speaker: 'हिम-ईश मदान',
+    subtitle: 'छोटी-छोटी रोज़ाना आदतों से मजबूत आत्म-नियंत्रण बनाएं',
+  },
+  {
+    id: 'vid-hi-16',
+    youtubeId: '9aSMiQUAe8c',
+    subCategory: 'अनुशासन',
+    title: 'छात्रों के लिए टाइम मैनेजमेंट के सबसे आसान टिप्स',
+    speaker: 'अंकुर वारिकू (हिंदी)',
+    subtitle: 'स्कूल, कोचिंग और सेल्फ स्टडी का सही संतुलन बनाना सीखें',
+  },
+  {
+    id: 'vid-hi-17',
+    youtubeId: 'GEHV3Bo8VnZ',
+    subCategory: 'अनुशासन',
+    title: 'एक कामयाब छात्र का आदर्श डेली रूटीन',
+    speaker: 'अंकुर वारिकू (हिंदी)',
+    subtitle: 'सुबह उठने से रात को सोने तक का अनुशासित समय चक्र',
+  },
+  {
+    id: 'vid-hi-18',
+    youtubeId: 'RI4E50hQzUM',
+    subCategory: 'अनुशासन',
+    title: 'टाइम मैनेजमेंट की सबसे असरदार तकनीकें',
+    speaker: 'डॉ. विवेक बिंद्रा',
+    subtitle: 'हर एक घंटे का सही उपयोग करके बड़े लक्ष्य हासिल करें',
+  },
+  {
+    id: 'vid-hi-19',
+    youtubeId: 'GY4Aoovuu2E',
+    subCategory: 'अनुशासन',
+    title: 'मोटिवेशन से कहीं ज़्यादा ताकतवर है अनुशासन',
+    speaker: 'गौर गोपाल दास (हिंदी)',
+    subtitle: 'जब मन न लगे तब भी सही काम लगातार करते रहने की सीख',
+  },
+  {
+    id: 'vid-hi-20',
+    youtubeId: 'aEGrPly2dIA',
+    subCategory: 'अनुशासन',
+    title: 'सिर्फ पढ़ाई नहीं, असली तैयारी कैसे की जाती है',
+    speaker: 'अवध ओझा सर',
+    subtitle: 'नियमित अभ्यास और मानसिक मज़बूती से जीत पक्की करें',
+  },
+
+  // === प्रेरणा (10) ===
+  {
+    id: 'vid-hi-21',
+    youtubeId: 'RwxC5J8LI4Q',
+    subCategory: 'प्रेरणा',
+    title: 'पढ़ाई में मन कैसे लगायें — फोकस की असली शक्ति',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'लक्ष्य पर अटूट ध्यान लगाकर पढ़ाई में लीन होने का मंत्र',
+  },
+  {
+    id: 'vid-hi-22',
+    youtubeId: 'VXDDEC3q5Lg',
+    subCategory: 'प्रेरणा',
+    title: 'रोज़ाना पढ़ाई पर पूरा फोकस कैसे बनाए रखें',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'भटकाव से बचकर निरंतर आगे बढ़ने का व्यावहारिक ज्ञान',
+  },
+  {
+    id: 'vid-hi-23',
+    youtubeId: 'v6v8YneU1ME',
+    subCategory: 'प्रेरणा',
+    title: 'आसान है — खुद पर अटूट विश्वास जगाएं',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'कठिन से कठिन सपना भी सच्ची मेहनत से मुमकिन है',
+  },
+  {
+    id: 'vid-hi-24',
+    youtubeId: 'BNBJaH0cTL8',
+    subCategory: 'प्रेरणा',
+    title: 'कभी हार मत मानो — फिर से उठो और आगे बढ़ो',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'निराशा के दिनों में हौसला जगाने वाला शक्तिशाली सत्र',
+  },
+  {
+    id: 'vid-hi-25',
+    youtubeId: 'fG1oNm2tCro',
+    subCategory: 'प्रेरणा',
+    title: 'सुबह की नई शुरुआत के लिए दमदार मोटिवेशन',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'हर दिन को पूरी ऊर्जा और सकारात्मक सोच के साथ शुरू करें',
+  },
+  {
+    id: 'vid-hi-26',
+    youtubeId: 'Ap4JpNULX-4',
+    subCategory: 'प्रेरणा',
+    title: 'पागलों की तरह पढ़ने का असली जुनून जगाओ',
+    speaker: 'अलख पांडे (Physics Wallah)',
+    subtitle: 'अपने सपने और परिवार के सम्मान के लिए जी-जान से मेहनत करें',
+  },
+  {
+    id: 'vid-hi-27',
+    youtubeId: 'lBPOXjunKoE',
+    subCategory: 'प्रेरणा',
+    title: 'शोर से दूर होकर खामोशी से तैयारी करो',
+    speaker: 'अलख पांडे (Physics Wallah)',
+    subtitle: 'मेहनत इतनी खामोशी से करो कि तुम्हारा रिज़ल्ट शोर मचा दे',
+  },
+  {
+    id: 'vid-hi-28',
+    youtubeId: 'YfucoqJ8c54',
+    subCategory: 'प्रेरणा',
+    title: '30 दिन पूरा ध्यान लगाकर पढ़ने का संकल्प',
+    speaker: 'अलख पांडे (Physics Wallah)',
+    subtitle: 'कम समय में पूरी ताकत से पढ़ाई पलटने की जोशीली प्रेरणा',
+  },
+  {
+    id: 'vid-hi-29',
+    youtubeId: 'eeeLYEaFYK4',
+    subCategory: 'प्रेरणा',
+    title: 'टॉपर जैसी गहरी सोच और डीप वर्क का जुनून',
+    speaker: 'अलख पांडे (Physics Wallah)',
+    subtitle: 'साधारण मेहनत से ऊपर उठकर बड़ा परिणाम लाने की तैयारी',
+  },
+  {
+    id: 'vid-hi-30',
+    youtubeId: '8ffN9JWRHV0',
+    subCategory: 'प्रेरणा',
+    title: 'भगोड़ा मत बनना — मुश्किलों से लड़ना सीखो',
+    speaker: 'सोनू शर्मा',
+    subtitle: 'जब रास्ता कठिन हो तब रुकने के बजाय और मज़बूत बनें',
+  },
+
+  // === जीवन सीख (10) ===
+  {
+    id: 'vid-hi-31',
+    youtubeId: 'NjK2igaQqqI',
+    subCategory: 'जीवन सीख',
+    title: 'जब जीवन में खुद को खोया हुआ महसूस हो',
+    speaker: 'डॉ. विकास दिव्यकीर्ति',
+    subtitle: 'असफलता, दबाव और उलझन के समय सही दिशा देने वाली बात',
+  },
+  {
+    id: 'vid-hi-32',
+    youtubeId: 'z8b8m4wW-Kc',
+    subCategory: 'जीवन सीख',
+    title: 'भावनात्मक समझ और खुद को प्रेरित करने की कला',
+    speaker: 'डॉ. विकास दिव्यकीर्ति',
+    subtitle: 'गुस्से, डर और निराशा के समय सही निर्णय लेना सीखें',
+  },
+  {
+    id: 'vid-hi-33',
+    youtubeId: 'ISRQ7djT3uw',
+    subCategory: 'जीवन सीख',
+    title: 'संघर्ष को ताकत बनाकर आगे बढ़ना सीखें',
+    speaker: 'खान सर (पटना)',
+    subtitle: 'कम संसाधन कभी सफलता का बहाना नहीं बन सकते',
+  },
+  {
+    id: 'vid-hi-34',
+    youtubeId: 'ZuqUt_QqCLo',
+    subCategory: 'जीवन सीख',
+    title: 'मन, समय और लक्ष्य को साधने की जीवन-सीख',
+    speaker: 'अवध ओझा सर',
+    subtitle: 'छात्र जीवन में चरित्र, धैर्य और लगन का असली महत्व',
+  },
+  {
+    id: 'vid-hi-35',
+    youtubeId: 'e_7uNuSsRQc',
+    subCategory: 'जीवन सीख',
+    title: 'ओवरथिंकिंग तुम्हारी मजबूरी नहीं — स्पष्टता चुनो',
+    speaker: 'आचार्य प्रशांत',
+    subtitle: 'IIT के छात्रों के साथ मन की उलझन और लक्ष्य पर सीधी बात',
+  },
+  {
+    id: 'vid-hi-36',
+    youtubeId: 'LCWt07oGYfc',
+    subCategory: 'जीवन सीख',
+    title: '1 मिनट में मन को शांत और सकारात्मक कैसे बनाएं',
+    speaker: 'बी.के. शिवानी',
+    subtitle: 'परीक्षा के तनाव में विचारों पर शांत नियंत्रण रखना सीखें',
+  },
+  {
+    id: 'vid-hi-37',
+    youtubeId: 'stuLmyEfbJw',
+    subCategory: 'जीवन सीख',
+    title: 'हर समस्या का सामना करने की भीतरी शक्ति जगाएं',
+    speaker: 'बी.के. शिवानी',
+    subtitle: 'आत्मबल और धैर्य से जीवन की हर चुनौती को पार करें',
+  },
+  {
+    id: 'vid-hi-38',
+    youtubeId: '3gqQevdM7xM',
+    subCategory: 'जीवन सीख',
+    title: 'अटूट आत्मविश्वास (Self Confidence) कैसे बनाएं',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'खुद पर शक छोड़ें और छोटे-छोटे कदमों से भरोसा बढ़ाएं',
+  },
+  {
+    id: 'vid-hi-39',
+    youtubeId: 'rC8BYN1pkW4',
+    subCategory: 'जीवन सीख',
+    title: 'हर युवा और छात्र के लिए सबसे अनमोल जीवन सलाह',
+    speaker: 'संदीप माहेश्वरी',
+    subtitle: 'सही समय पर सही फैसले और खुद को बेहतर बनाने की समझ',
+  },
+  {
+    id: 'vid-hi-40',
+    youtubeId: 'taH8DlCTBWE',
+    subCategory: 'जीवन सीख',
+    title: 'हर विद्यार्थी के लिए जीवन के 5 सुनहरे सबक',
+    speaker: 'गौर गोपाल दास (हिंदी)',
+    subtitle: 'संस्कार, विनम्रता, मेहनत और सकारात्मक जीवन का सार',
+  },
+
+  // === कहानियाँ (10) ===
+  {
+    id: 'vid-hi-41',
+    youtubeId: 'uH0kU1DCoUU',
+    subCategory: 'कहानियाँ',
+    title: '12th Fail से IPS बनने की सच्ची कहानी',
+    speaker: 'मनोज कुमार शर्मा',
+    subtitle: 'चक्की पर काम करते हुए कठिन संघर्ष और ईमानदारी से बड़ी जीत',
+  },
+  {
+    id: 'vid-hi-42',
+    youtubeId: 'hqI8OUOsXjM',
+    subCategory: 'कहानियाँ',
+    title: 'रिक्शा चालक के बेटे से IAS बनने की प्रेरणादायक कहानी',
+    speaker: 'गोविंद जायसवाल',
+    subtitle: 'हालात कितने भी तंग हों, मजबूत इरादे से हर सपना सच होता है',
+  },
+  {
+    id: 'vid-hi-43',
+    youtubeId: 'PGFLG2hzI_o',
+    subCategory: 'कहानियाँ',
+    title: 'गरीबी से सबसे युवा IAS बनने की अद्भुत कहानी',
+    speaker: 'अंसार शेख',
+    subtitle: 'मुश्किल परिवार से उठकर पहले ही प्रयास में रच दिया इतिहास',
+  },
+  {
+    id: 'vid-hi-44',
+    youtubeId: 'c5C4dA9nQ-E',
+    subCategory: 'कहानियाँ',
+    title: 'गाँव की बेटी से UPSC टॉपर बनने का सफ़र',
+    speaker: 'दिव्या तंवर',
+    subtitle: 'माँ की मेहनत और अपने विश्वास से हासिल की सबसे बड़ी सफलता',
+  },
+  {
+    id: 'vid-hi-45',
+    youtubeId: '1uFmHL646_Q',
+    subCategory: 'कहानियाँ',
+    title: 'पहाड़ काटकर रास्ता बनाने वाले दशरथ मांझी की कहानी',
+    speaker: 'प्रेरक भारतीय गाथा',
+    subtitle: 'अडिग धैर्य और लगन के सामने बड़े से बड़ा पहाड़ भी झुक जाता है',
+  },
+  {
+    id: 'vid-hi-46',
+    youtubeId: 'd3IFaNzaRUc',
+    subCategory: 'कहानियाँ',
+    title: 'स्वामी विवेकानंद का जीवन और युवाओं के लिए संदेश',
+    speaker: 'हिंदी जीवन-कथा',
+    subtitle: 'उठो, जागो और तब तक मत रुको जब तक लक्ष्य प्राप्त न हो',
+  },
+  {
+    id: 'vid-hi-47',
+    youtubeId: '0nZGOrOSR6c',
+    subCategory: 'कहानियाँ',
+    title: 'रतन टाटा — सादगी, ईमानदारी और महान सोच की यात्रा',
+    speaker: 'हिंदी बायोग्राफी',
+    subtitle: 'अच्छा इंसान बनकर बड़े सपने पूरे करने की सच्ची मिसाल',
+  },
+  {
+    id: 'vid-hi-48',
+    youtubeId: '1-JvznwZ-oo',
+    subCategory: 'कहानियाँ',
+    title: 'डॉ. ए.पी.जे. अब्दुल कलाम की प्रेरणादायक जीवन कहानी',
+    speaker: 'भारत के मिसाइल मैन',
+    subtitle: 'रामेश्वरम की गलियों से राष्ट्रपति भवन तक का अद्भुत संघर्ष',
+  },
+  {
+    id: 'vid-hi-49',
+    youtubeId: 'L92zMO5vXU0',
+    subCategory: 'कहानियाँ',
+    title: 'हौसले और सपनों की अमर हिंदी कहानी',
+    speaker: 'मनोज मुंतशिर',
+    subtitle: 'अटूट विश्वास और देशभक्ति से भरी प्रेरक वाणी',
+  },
+  {
+    id: 'vid-hi-50',
+    youtubeId: 'F8la5HjHbWU',
+    subCategory: 'कहानियाँ',
+    title: 'जीवन, संघर्ष और सफलता की प्रेरक युवा गाथा',
+    speaker: 'डॉ. कुमार विश्वास',
+    subtitle: 'अपने सपनों पर भरोसा रखकर आत्मसम्मान के साथ आगे बढ़ने की सीख',
+  },
+];
+
+export function createVideoPackItems(): BharteaItem[] {
+  const baseTime = 1766800000000;
+  return VIDEO_PACK_ENTRIES.map((entry, idx) => ({
+    id: entry.id,
+    category: 'video',
+    subCategory: entry.subCategory,
+    kind: 'youtube',
+    sourceType: 'url',
+    title: entry.title,
+    subtitle: `${entry.speaker} · ${entry.subtitle}`,
+    url: `https://www.youtube.com/watch?v=${entry.youtubeId}`,
+    youtubeId: entry.youtubeId,
+    thumbnailUrl: buildThumb(entry.youtubeId),
+    hidden: false,
+    createdAt: baseTime + idx,
+    order: idx,
+    hasBlob: false,
+  }));
+}

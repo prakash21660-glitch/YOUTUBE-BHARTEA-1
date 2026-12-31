@@ -1,0 +1,464 @@
+{
+  "entities": {
+    "ContentItem": {
+      "title": "ContentItem",
+      "description": "Public study POST, ANIMATION, or VIDEO item managed by BHARTEA admins and synced live to all users.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique document identifier matching path variable itemId."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["animation", "post", "video"],
+          "description": "Top-level feed tab category."
+        },
+        "subCategory": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional subcategory chip label."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["video", "image", "pdf", "youtube", "link", "article"],
+          "description": "Media rendering kind."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["upload", "url"],
+          "description": "Source type of the item."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Display title."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional subtitle or summary line."
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Optional article body text."
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Optional bounded list of highlight bullets (max 20 items, each <= 400 chars)."
+        },
+        "quote": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional motivational quote."
+        },
+        "animationPreset": {
+          "type": "string",
+          "enum": [
+            "focus-loop",
+            "distraction-shield",
+            "summit-dawn",
+            "habit-stairs",
+            "hourglass-flow",
+            "tunnel-vision",
+            "rain-to-sun",
+            "constellation",
+            "ember-forge",
+            "compass-path",
+            "lotus-calm",
+            "wave-momentum",
+            "lightning-break",
+            "orbit-mastery",
+            "domino-chain"
+          ],
+          "description": "Optional built-in animation preset key."
+        },
+        "durationSeconds": {
+          "type": "number",
+          "description": "Optional duration in seconds (0 to 86400)."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional external http/https media URL."
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Optional 11-char YouTube video ID."
+        },
+        "isLive": {
+          "type": "boolean",
+          "description": "Whether the video stream is live."
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional original filename metadata."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional MIME type metadata."
+        },
+        "fileSize": {
+          "type": "number",
+          "description": "Optional file size in bytes."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional thumbnail URL (http/https or short bundled path)."
+        },
+        "dropdownContent": {
+          "type": "object",
+          "description": "Optional linked PDF/image dropdown metadata."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Whether item is hidden from student feed."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Tombstone flag so deleted default items are removed across all clients."
+        },
+        "publishAt": {
+          "type": "number",
+          "description": "Optional epoch milliseconds schedule timestamp."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Immutable client creation timestamp in epoch milliseconds."
+        },
+        "order": {
+          "type": "number",
+          "description": "Sort position within its category."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest admin write."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque Firebase Auth UID of the admin who made the update."
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "kind",
+        "sourceType",
+        "title",
+        "hidden",
+        "deleted",
+        "createdAt",
+        "order",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "BrandPopup": {
+      "title": "BrandPopup",
+      "description": "Admin-configured simple or sponsor popup message synced to all users.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["simple", "sponsor"]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "autoSend": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "hasImage": {
+          "type": "boolean"
+        },
+        "imageFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isSponsored": {
+          "type": "boolean"
+        },
+        "headerTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sponsorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sponsorBadge": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "highlightText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "buttonText": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "hideFooterButton": {
+          "type": "boolean"
+        },
+        "footerNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "accentTone": {
+          "type": "string",
+          "enum": ["auto", "amber", "emerald", "sky", "rose", "neutral"]
+        },
+        "openDelaySeconds": {
+          "type": "number"
+        },
+        "autoCloseSeconds": {
+          "type": "number"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["always", "once-per-day", "once-ever"]
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^$|^\\d{2}:\\d{2}$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^$|^\\d{2}:\\d{2}$"
+        },
+        "daysOfWeek": {
+          "type": "array"
+        },
+        "order": {
+          "type": "number"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "label",
+        "enabled",
+        "autoSend",
+        "text",
+        "startDate",
+        "endDate",
+        "startTime",
+        "endTime",
+        "daysOfWeek",
+        "order",
+        "deleted",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "SubCategoriesConfig": {
+      "title": "SubCategoriesConfig",
+      "description": "Shared category chips for POST, ANIMATION, and VIDEO feeds.",
+      "type": "object",
+      "properties": {
+        "post": {
+          "type": "array"
+        },
+        "animation": {
+          "type": "array"
+        },
+        "video": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["post", "animation", "video", "updatedAt", "updatedBy"]
+    },
+    "AppearanceConfig": {
+      "title": "AppearanceConfig",
+      "description": "Global top navigation bar color intensity.",
+      "type": "object",
+      "properties": {
+        "topBarIntensity": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["topBarIntensity", "updatedAt", "updatedBy"]
+    },
+    "PopupDeliveryConfig": {
+      "title": "PopupDeliveryConfig",
+      "description": "Global auto-open popup delivery settings synced to all users.",
+      "type": "object",
+      "properties": {
+        "autoSendEnabled": {
+          "type": "boolean"
+        },
+        "openDelaySeconds": {
+          "type": "number"
+        },
+        "maxDailyAutoShows": {
+          "type": "number"
+        },
+        "cooldownMinutes": {
+          "type": "number"
+        },
+        "quietHoursEnabled": {
+          "type": "boolean"
+        },
+        "allowedStartTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "allowedEndTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "allowedDays": {
+          "type": "array"
+        },
+        "priorityMode": {
+          "type": "string",
+          "enum": ["rotate-all", "sponsor-first", "simple-first", "only-sponsor", "only-simple"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "autoSendEnabled",
+        "openDelaySeconds",
+        "maxDailyAutoShows",
+        "cooldownMinutes",
+        "quietHoursEnabled",
+        "allowedStartTime",
+        "allowedEndTime",
+        "allowedDays",
+        "priorityMode",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Admin role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "active", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/contentItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ContentItem" },
+      "description": "Admin-managed POST, ANIMATION, and VIDEO items broadcast live to all users."
+    },
+    "/popups/{popupId}": {
+      "schema": { "$ref": "#/entities/BrandPopup" },
+      "description": "Admin-managed popup messages broadcast live to all users."
+    },
+    "/config/subCategories": {
+      "schema": { "$ref": "#/entities/SubCategoriesConfig" },
+      "description": "Global subcategory lists for POST, ANIMATION, and VIDEO."
+    },
+    "/config/appearance": {
+      "schema": { "$ref": "#/entities/AppearanceConfig" },
+      "description": "Global top bar spectrum intensity setting."
+    },
+    "/config/popupDelivery": {
+      "schema": { "$ref": "#/entities/PopupDeliveryConfig" },
+      "description": "Global popup auto-open timing and filtering settings."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Additional admin UID allowlist managed by bootstrap admin or Firebase Console."
+    }
+  }
+}

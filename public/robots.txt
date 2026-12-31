@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Host: youtube.bhartea.live
+Sitemap: https://youtube.bhartea.live/sitemap.xml
