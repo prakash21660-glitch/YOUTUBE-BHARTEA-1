@@ -9,19 +9,24 @@ import {
 } from 'lucide-react';
 import {
   changeAdminPassword,
+  changeLocalAdminPasscode,
   fetchAdminStatus,
-  setupAdminPassword,
+  setupLocalAdminPasscode,
   unlockAdminWithPassword,
+  verifyLocalAdminPasscode,
+  type AdminPasswordSource,
 } from '../lib/adminAuth';
 
 const MAX_ADMIN_PASSWORD_LENGTH = 64;
-const MIN_ADMIN_PASSWORD_LENGTH = 6;
+const MIN_LOCAL_PASSCODE_LENGTH = 4;
+const MIN_SERVER_PASSWORD_LENGTH = 6;
 
 interface AdminAccessModalProps {
   isOpen: boolean;
   isEnabled: boolean;
   isSessionUnlocked: boolean;
-  onUnlocked: (token: string) => void;
+  isLocalUnlocked?: boolean;
+  onUnlocked: (token: string | null, mode: 'server' | 'local') => void;
   onToggleEnabled: (next: boolean) => void;
   onClose: () => void;
   onProceedToAdmin: () => void;
@@ -32,6 +37,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   isOpen,
   isEnabled,
   isSessionUnlocked,
+  isLocalUnlocked = false,
   onUnlocked,
   onToggleEnabled,
   onClose,
@@ -39,7 +45,8 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   onLockSession,
 }) => {
   const [step, setStep] = useState<'loading' | 'setup' | 'password' | 'controls'>('loading');
-  const [passwordSource, setPasswordSource] = useState<'env' | 'claimed' | 'unset'>('unset');
+  const [passwordSource, setPasswordSource] = useState<AdminPasswordSource>('unset');
+  const [serverAvailable, setServerAvailable] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmInput, setConfirmInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -61,11 +68,15 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     setNewPassword('');
     setChangeMsg('');
 
-    if (isSessionUnlocked) {
+    if (isSessionUnlocked || isLocalUnlocked) {
       setStep('controls');
+      setPasswordSource(isLocalUnlocked ? 'local' : 'env');
+      setServerAvailable(!isLocalUnlocked);
       void fetchAdminStatus()
         .then((status) => {
-          if (active) setPasswordSource(status.source);
+          if (!active) return;
+          setPasswordSource(isLocalUnlocked ? 'local' : status.source);
+          setServerAvailable(status.serverAvailable);
         })
         .catch(() => {
           // ignore status fetch error when already unlocked
@@ -80,19 +91,21 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
       .then((status) => {
         if (!active) return;
         setPasswordSource(status.source);
+        setServerAvailable(status.serverAvailable);
         setStep(status.configured ? 'password' : 'setup');
         window.setTimeout(() => inputRef.current?.focus(), 60);
       })
       .catch(() => {
         if (!active) return;
-        setErrorMsg('Could not reach server. Please try again.');
-        setStep('password');
+        setPasswordSource('unset');
+        setServerAvailable(false);
+        setStep('setup');
       });
 
     return () => {
       active = false;
     };
-  }, [isOpen, isSessionUnlocked]);
+  }, [isOpen, isSessionUnlocked, isLocalUnlocked]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -108,24 +121,24 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   const handleSetupPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     const pwd = passwordInput.trim();
-    if (pwd.length < MIN_ADMIN_PASSWORD_LENGTH) {
-      setErrorMsg(`Use at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.`);
+    if (pwd.length < MIN_LOCAL_PASSCODE_LENGTH) {
+      setErrorMsg(`Use at least ${MIN_LOCAL_PASSCODE_LENGTH} characters.`);
       return;
     }
     if (pwd !== confirmInput.trim()) {
-      setErrorMsg('Passwords do not match.');
+      setErrorMsg('Codes do not match.');
       return;
     }
     setIsSubmitting(true);
     setErrorMsg('');
     try {
-      const result = await setupAdminPassword(pwd);
-      setPasswordSource(result.source);
+      await setupLocalAdminPasscode(pwd);
+      setPasswordSource('local');
       setPasswordInput('');
       setConfirmInput('');
-      onUnlocked(result.token);
+      onUnlocked(null, 'local');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not set password.');
+      setErrorMsg(err instanceof Error ? err.message : 'Could not save code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -135,18 +148,28 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
     e.preventDefault();
     const pwd = passwordInput.trim();
     if (!pwd) {
-      setErrorMsg('Please enter the password.');
+      setErrorMsg('Please enter your code.');
       return;
     }
     setIsSubmitting(true);
     setErrorMsg('');
     try {
-      const result = await unlockAdminWithPassword(pwd);
-      setPasswordSource(result.source);
+      if (serverAvailable && (passwordSource === 'env' || passwordSource === 'claimed')) {
+        const result = await unlockAdminWithPassword(pwd);
+        setPasswordSource(result.source);
+        setPasswordInput('');
+        onUnlocked(result.token, 'server');
+        return;
+      }
+      const ok = await verifyLocalAdminPasscode(pwd);
+      if (!ok) {
+        setErrorMsg('Incorrect code. Please try again.');
+        return;
+      }
       setPasswordInput('');
-      onUnlocked(result.token);
+      onUnlocked(null, 'local');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Incorrect password.');
+      setErrorMsg(err instanceof Error ? err.message : 'Incorrect code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -155,18 +178,26 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
   const handleSaveNewPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newPassword.trim();
-    if (trimmed.length < MIN_ADMIN_PASSWORD_LENGTH) {
-      setChangeMsg(`Use at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.`);
+    const minLen =
+      serverAvailable && passwordSource !== 'local'
+        ? MIN_SERVER_PASSWORD_LENGTH
+        : MIN_LOCAL_PASSCODE_LENGTH;
+    if (trimmed.length < minLen) {
+      setChangeMsg(`Use at least ${minLen} characters.`);
       return;
     }
     setIsSubmitting(true);
     setChangeMsg('');
     try {
-      await changeAdminPassword(trimmed);
+      if (serverAvailable && passwordSource !== 'local') {
+        await changeAdminPassword(trimmed);
+      } else {
+        await changeLocalAdminPasscode(trimmed);
+      }
       setNewPassword('');
-      setChangeMsg('Password updated successfully.');
+      setChangeMsg('Code updated successfully.');
     } catch (err) {
-      setChangeMsg(err instanceof Error ? err.message : 'Could not update password.');
+      setChangeMsg(err instanceof Error ? err.message : 'Could not update code.');
     } finally {
       setIsSubmitting(false);
     }
@@ -237,8 +268,8 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                   setPasswordInput(e.target.value.slice(0, MAX_ADMIN_PASSWORD_LENGTH));
                   if (errorMsg) setErrorMsg('');
                 }}
-                placeholder="New admin password (min 6 chars)"
-                aria-label="New admin password"
+                placeholder="Set admin code (min 4 chars)"
+                aria-label="Set admin code"
                 autoComplete="new-password"
                 className="min-h-[44px] w-full rounded-xl border border-black/15 bg-neutral-50 pl-3.5 pr-10 text-sm font-semibold text-neutral-900 placeholder:font-normal placeholder:text-neutral-400 focus:border-red-500 focus:outline-none dark:border-white/15 dark:bg-black/40 dark:text-white dark:placeholder:text-neutral-500"
               />
@@ -277,7 +308,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
             )}
 
             <p className="text-[11px] leading-snug text-neutral-500 dark:text-neutral-400">
-              Tip: Set <span className="font-mono font-semibold">ADMIN_PASSWORD</span> in Settings → Secrets so your password stays saved across server restarts.
+              Verified directly inside the app — no external login needed.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -293,7 +324,7 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({
                 disabled={isSubmitting}
                 className="min-h-[38px] rounded-xl bg-red-600 px-4 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-red-700 disabled:opacity-50 cursor-pointer"
               >
-                {isSubmitting ? 'Saving...' : 'Set Password'}
+                {isSubmitting ? 'Saving...' : 'Save & Open'}
               </button>
             </div>
           </form>

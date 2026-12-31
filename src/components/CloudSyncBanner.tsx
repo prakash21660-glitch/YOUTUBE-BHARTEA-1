@@ -6,6 +6,7 @@ import { fetchCloudSyncStatus } from '../lib/cloudSync';
 interface CloudSyncBannerProps {
   isOnline: boolean;
   isSyncing: boolean;
+  isLocalMode?: boolean;
   notice: string | null;
   onDismissNotice: () => void;
   onSyncAll: () => void;
@@ -15,6 +16,7 @@ interface CloudSyncBannerProps {
 export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
   isOnline,
   isSyncing,
+  isLocalMode = false,
   notice,
   onDismissNotice,
   onSyncAll,
@@ -23,7 +25,7 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
   const [serverWriteReady, setServerWriteReady] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!isOnline) {
+    if (!isOnline || isLocalMode) {
       setServerWriteReady(null);
       return;
     }
@@ -35,19 +37,23 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
     return () => {
       active = false;
     };
-  }, [isOnline]);
+  }, [isOnline, isLocalMode]);
 
-  const isHealthy = isOnline && serverWriteReady !== false;
-  const heading = !isOnline
-    ? 'Offline Mode'
-    : serverWriteReady === false
-      ? 'Server Sync Key Pending'
-      : 'Firebase Connected';
-  const subline = !isOnline
-    ? `${FIREBASE_PROJECT_ID} · Changes saved locally`
-    : serverWriteReady === false
-      ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
-      : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
+  const isHealthy = isOnline && !isLocalMode && serverWriteReady !== false;
+  const heading = isLocalMode
+    ? 'Local Admin Mode'
+    : !isOnline
+      ? 'Offline Mode'
+      : serverWriteReady === false
+        ? 'Server Sync Key Pending'
+        : 'Firebase Connected';
+  const subline = isLocalMode
+    ? 'Saved on this device · Add Cloudflare Secrets for live all-user sync'
+    : !isOnline
+      ? `${FIREBASE_PROJECT_ID} · Changes saved locally`
+      : serverWriteReady === false
+        ? `${FIREBASE_PROJECT_ID} · Add FIREBASE_SERVICE_ACCOUNT in Secrets`
+        : `${FIREBASE_PROJECT_ID} · Free Live Sync`;
 
   return (
     <div className="space-y-2">
@@ -66,7 +72,7 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
                 : 'border-amber-400/30 bg-amber-500/15 text-amber-300'
             }`}
           >
-            {isOnline ? (
+            {isOnline && !isLocalMode ? (
               <Cloud className="h-4 w-4" aria-hidden="true" />
             ) : (
               <CloudOff className="h-4 w-4" aria-hidden="true" />
@@ -80,18 +86,20 @@ export const CloudSyncBanner: React.FC<CloudSyncBannerProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            disabled={isSyncing || !isOnline}
-            onClick={onSyncAll}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-600 px-3 text-[11px] font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50 cursor-pointer disabled:cursor-default"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>{isSyncing ? 'Syncing...' : 'Sync Settings'}</span>
-          </button>
+          {!isLocalMode && (
+            <button
+              type="button"
+              disabled={isSyncing || !isOnline}
+              onClick={onSyncAll}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-600 px-3 text-[11px] font-bold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50 cursor-pointer disabled:cursor-default"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{isSyncing ? 'Syncing...' : 'Sync Settings'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onLockAdmin}

@@ -196,8 +196,11 @@ export default function App() {
   const [isCheckingBharteaNet, setIsCheckingBharteaNet] = useState(false);
   const [bharteaRetryNotice, setBharteaRetryNotice] = useState<string | null>(null);
   const [adminSessionToken, setAdminSessionTokenState] = useState<string | null>(null);
+  const [isLocalAdminUnlocked, setIsLocalAdminUnlocked] = useState(false);
+  const isLocalAdminUnlockedRef = useRef(false);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
+  const isAdminUnlocked = Boolean(adminSessionToken) || isLocalAdminUnlocked;
 
   const isBharteaDetailOpen = Boolean(
     openBharteaDetails.post || openBharteaDetails.animation || openBharteaDetails.video
@@ -304,10 +307,20 @@ export default function App() {
   }, [goHome]);
 
   const handleAdminUnlocked = useCallback(
-    (token: string) => {
-      adminSessionTokenRef.current = token;
-      setAdminSessionToken(token);
-      setAdminSessionTokenState(token);
+    (token: string | null, mode: 'server' | 'local') => {
+      if (mode === 'server' && token) {
+        adminSessionTokenRef.current = token;
+        setAdminSessionToken(token);
+        setAdminSessionTokenState(token);
+        isLocalAdminUnlockedRef.current = false;
+        setIsLocalAdminUnlocked(false);
+      } else {
+        adminSessionTokenRef.current = null;
+        setAdminSessionToken(null);
+        setAdminSessionTokenState(null);
+        isLocalAdminUnlockedRef.current = true;
+        setIsLocalAdminUnlocked(true);
+      }
       setAdminAccessEnabled(true);
       saveAdminAccessEnabled(true);
       setIsAdminAccessModalOpen(false);
@@ -320,7 +333,10 @@ export default function App() {
 
   const handleLockAdmin = useCallback(() => {
     void logoutAdminSession();
+    adminSessionTokenRef.current = null;
     setAdminSessionTokenState(null);
+    isLocalAdminUnlockedRef.current = false;
+    setIsLocalAdminUnlocked(false);
     setCloudSyncNotice(null);
     if (activeRouteRef.current === 'admin-panel') {
       goHome();
@@ -329,7 +345,7 @@ export default function App() {
 
   const handleOpenCategoryAdmin = useCallback(
     (category: BharteaCategory) => {
-      if (!adminAccessEnabled || !adminSessionTokenRef.current) {
+      if (!adminAccessEnabled || (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current)) {
         setIsAdminAccessModalOpen(true);
         return;
       }
@@ -356,7 +372,8 @@ export default function App() {
       }
       const nextRoute = (e.state?.route as AppRoute | undefined) ?? 'home';
       const resolved = VALID_ROUTES.has(nextRoute) ? nextRoute : 'home';
-      const canAccessAdmin = adminAccessEnabled && Boolean(adminSessionTokenRef.current);
+      const canAccessAdmin =
+        adminAccessEnabled && (Boolean(adminSessionTokenRef.current) || isLocalAdminUnlockedRef.current);
       setActiveRoute(resolved === 'admin-panel' && !canAccessAdmin ? 'home' : resolved);
     };
     window.addEventListener('popstate', onPopState);
@@ -1270,7 +1287,7 @@ export default function App() {
 
       {/* Active Route View */}
       {activeRoute === 'home' ||
-      (activeRoute === 'admin-panel' && (!adminAccessEnabled || !adminSessionToken)) ? (
+      (activeRoute === 'admin-panel' && (!adminAccessEnabled || !isAdminUnlocked)) ? (
         <HomeScreen
           isOnline={isOnline}
           isCheckingNet={isCheckingBharteaNet}
@@ -1281,7 +1298,7 @@ export default function App() {
           bharteaItems={bharteaItems}
           bharteaSubCategories={bharteaSubCategories}
           onOpenCategoryAdmin={handleOpenCategoryAdmin}
-          showAddButton={adminAccessEnabled && Boolean(adminSessionToken)}
+          showAddButton={adminAccessEnabled && isAdminUnlocked}
           isDetailOpen={
             isBharteaDetailOpen ||
             isDrawerOpen ||
@@ -1334,6 +1351,7 @@ export default function App() {
               <CloudSyncBanner
                 isOnline={isOnline}
                 isSyncing={isCloudSyncing}
+                isLocalMode={isLocalAdminUnlocked && !adminSessionToken}
                 notice={cloudSyncNotice}
                 onDismissNotice={() => setCloudSyncNotice(null)}
                 onSyncAll={() => void handleSyncAllSettingsToCloud()}
@@ -1371,12 +1389,13 @@ export default function App() {
             isOpen={isAdminAccessModalOpen}
             isEnabled={adminAccessEnabled}
             isSessionUnlocked={Boolean(adminSessionToken)}
+            isLocalUnlocked={isLocalAdminUnlocked}
             onUnlocked={handleAdminUnlocked}
             onToggleEnabled={handleToggleAdminAccess}
             onClose={() => setIsAdminAccessModalOpen(false)}
             onLockSession={handleLockAdmin}
             onProceedToAdmin={() => {
-              if (!adminSessionTokenRef.current) return;
+              if (!adminSessionTokenRef.current && !isLocalAdminUnlockedRef.current) return;
               if (!adminAccessEnabled) {
                 setAdminAccessEnabled(true);
                 saveAdminAccessEnabled(true);
